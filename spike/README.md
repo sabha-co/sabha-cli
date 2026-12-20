@@ -63,7 +63,7 @@ Settings file (paths are the clone's absolute path):
 | `--resume <session>` after SIGINT | Pass: the session continues and remembers the interrupted step |
 | `failIfUnavailable` refuses to start without the sandbox | Not tested: macOS always has Seatbelt. Needs a Linux box without bubblewrap |
 
-Rejected alternative: dropping `--restricted` and using `--setting-sources ""` to skip project settings. A project hook marker appeared in that run, so this route is not safe.
+Why `CLAUDE.md` goes missing: project memory is gated on workspace trust, the same gate as project hooks. The debug log of a restricted run says the built-in `cc-plugin-agents-md` found "project memory is off or waits for trust". Plain `claude -p` skips the trust dialog and treats the folder as trusted, so it loads `CLAUDE.md` **and runs the project's hooks** (the hook marker appeared in that run). `--setting-sources ""` without `--restricted` skips both the hook and `CLAUDE.md`. No flag loads one without the other, so passing `CLAUDE.md` explicitly is the fix, and `--restricted` stays for its other limits.
 
 ## Codex
 
@@ -115,6 +115,12 @@ Open from this spike:
 - With its own `CODEX_HOME`, a token refresh may replace the `auth.json` link with a file, leaving the member's copy stale. Decide between a link, reading the sign-in each time, or asking the member to sign Codex in for Sabha.
 - The temp dir, Command Line Tools and Homebrew paths are macOS-specific; Linux needs its own list.
 - Both runtimes' Linux sandboxes still need a run on a Linux box.
+
+Why Codex behaves this way, from its source (`openai/codex`, `codex-rs`):
+
+- **Folder trust:** `app-server/src/request_processors/thread_processor.rs` marks a thread's folder trusted on `thread/start` when a `cwd` was given, the project has no trust level yet, it isn't projectless, and the effective permissions can write the folder. It writes `[projects."<git root>"] trust_level = "trusted"` to `CODEX_HOME/config.toml` and reloads, so project config, hooks and MCP servers load. The code comment reasons that project config can launch host processes, so only permissions that already let Codex write the folder imply trust. It's deliberate, not a bug. Setting a trust level ourselves skips it.
+- **`AGENTS.md`:** `core/src/agents_md.rs` returns no project instructions when `active_project.is_untrusted()`. Also deliberate: an untrusted repository's `AGENTS.md` is treated like its config.
+- **Personal config:** an app-server session reads the member's `CODEX_HOME` like the TUI does, so their MCP servers, plugins and hooks join the task. Codex has a session isolation mode (`ext/extension-api/src/session_isolation.rs`) that drops inherited instructions, extensions and MCP servers, but `thread/start` reaches it only through the experimental `isolatedDynamicTools`, which exposes only the client's own tools and no shell. So a separate `CODEX_HOME` stays the way to isolate.
 
 ## Minimum versions
 
