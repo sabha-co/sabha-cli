@@ -177,7 +177,8 @@ func (s *claudeSession) resultOf(message claudeMessage) Result {
 // failed to start or crashed; its error output says which.
 func (s *claudeSession) wait() {
 	exited := make(chan struct{})
-	go func() { s.process.cmd.Wait(); close(exited) }() //nolint:errcheck // the result message, not the exit code, says how it went
+	// The result message, not the exit code, says how it went.
+	go func() { _ = s.process.cmd.Wait(); close(exited) }()
 	select {
 	case <-exited:
 	case <-time.After(10 * time.Second):

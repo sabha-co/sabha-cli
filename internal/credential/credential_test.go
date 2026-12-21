@@ -1,6 +1,7 @@
 package credential
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +13,7 @@ func TestFileStoreKeepsOneCredentialPerWorkspaceReadableOnlyByItsOwner(t *testin
 	dir := filepath.Join(t.TempDir(), "sabha")
 	store := Open(dir)
 
-	if _, err := store.Load("https://sabha.example.com"); err != ErrNotFound {
+	if _, err := store.Load("https://sabha.example.com"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("Load before saving = %v, want ErrNotFound", err)
 	}
 	if err := store.Save("https://sabha.example.com", "not-a-device-credential"); err == nil {
@@ -59,7 +60,9 @@ func TestInstallIDIsMadeOnceAndKept(t *testing.T) {
 		t.Errorf("InstallID changed: %q then %q", first, second)
 	}
 
-	os.WriteFile(filepath.Join(dir, "install_id"), []byte("tampered\n"), 0o600)
+	if err := os.WriteFile(filepath.Join(dir, "install_id"), []byte("tampered\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if replaced, _ := InstallID(dir); replaced == first || strings.Contains(replaced, "tampered") {
 		t.Errorf("a malformed install id was kept: %q", replaced)
 	}

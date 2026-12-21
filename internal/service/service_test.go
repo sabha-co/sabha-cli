@@ -91,7 +91,9 @@ func TestInstallAndRemoveTouchOnlyTheUnitSabhaWrote(t *testing.T) {
 	}
 
 	neighbour := filepath.Join(filepath.Dir(path), "other.service")
-	os.WriteFile(neighbour, []byte("[Service]\n"), 0o644)
+	if err := os.WriteFile(neighbour, []byte("[Service]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	if removed, err := manager.Remove(context.Background()); !removed || err != nil {
 		t.Fatalf("Remove = %v, %v", removed, err)
@@ -106,7 +108,9 @@ func TestInstallAndRemoveTouchOnlyTheUnitSabhaWrote(t *testing.T) {
 		t.Error("a second Remove found something to remove")
 	}
 
-	os.WriteFile(path, []byte("[Service]\nExecStart=/usr/bin/someone-elses\n"), 0o644)
+	if err := os.WriteFile(path, []byte("[Service]\nExecStart=/usr/bin/someone-elses\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := manager.Install(context.Background(), unit); err == nil {
 		t.Error("Install overwrote a unit sabha didn't write")
 	}

@@ -75,7 +75,7 @@ func (c *Client) Open(ctx context.Context, request Request) (*Opened, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer response.Body.Close()
+	defer response.Body.Close() //nolint:errcheck // read in full or not needed
 
 	if response.StatusCode != http.StatusCreated {
 		return nil, c.refusal(response)
@@ -117,7 +117,7 @@ func ResolveCableURL(baseURL, cableURL string) (string, error) {
 	}
 	reference, err := url.Parse(cableURL)
 	if err != nil || cableURL == "" {
-		return "", fmt.Errorf("Sabha named no cable address")
+		return "", errors.New("Sabha named no cable address") //nolint:staticcheck // Sabha is a name, and members read this
 	}
 
 	resolved := base.ResolveReference(reference)
@@ -128,7 +128,7 @@ func ResolveCableURL(baseURL, cableURL string) (string, error) {
 		resolved.Scheme = "ws"
 	case "wss", "ws":
 	default:
-		return "", fmt.Errorf("Sabha's cable address %q isn't a WebSocket URL", cableURL)
+		return "", fmt.Errorf("Sabha's cable address %q isn't a WebSocket URL", cableURL) //nolint:staticcheck // Sabha is a name, and members read this
 	}
 
 	return resolved.String(), nil
@@ -143,7 +143,7 @@ func (c *Client) poll(ctx context.Context, opened *Opened) (*Approved, error) {
 		}
 		return nil, err
 	}
-	defer response.Body.Close()
+	defer response.Body.Close() //nolint:errcheck // read in full or not needed
 
 	switch response.StatusCode {
 	case http.StatusAccepted:
@@ -190,7 +190,7 @@ func (c *Client) refusal(response *http.Response) error {
 	var answer struct {
 		Error string `json:"error"`
 	}
-	json.NewDecoder(io.LimitReader(response.Body, 16<<10)).Decode(&answer) //nolint:errcheck // a refusal without a reason still refuses
+	_ = json.NewDecoder(io.LimitReader(response.Body, 16<<10)).Decode(&answer) // a refusal without a reason still refuses
 	reason := strings.TrimSpace(answer.Error)
 	if len(reason) > 300 {
 		reason = reason[:300]

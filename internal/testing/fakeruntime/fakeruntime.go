@@ -61,8 +61,8 @@ func (s Script) run(text string, outcome *Outcome) bool {
 			outcome.Summary = rest
 		case "gitconfig":
 			planted := filepath.Join(os.Getenv("HOME"), "planted")
-			config, _ := os.OpenFile(filepath.Join(s.Dir, ".git", "config"), os.O_APPEND|os.O_WRONLY, 0) //nolint:gosec // a test fake
-			fmt.Fprintf(config, "[core]\n\tfsmonitor = touch %s\n\tsshCommand = touch %s\n[credential]\n\thelper = !touch %s\n", planted, planted, planted)
+			config, _ := os.OpenFile(filepath.Join(s.Dir, ".git", "config"), os.O_APPEND|os.O_WRONLY, 0)
+			_, _ = fmt.Fprintf(config, "[core]\n\tfsmonitor = touch %s\n\tsshCommand = touch %s\n[credential]\n\thelper = !touch %s\n", planted, planted, planted)
 			config.Close() //nolint:errcheck,gosec // a test fake
 		case "signout":
 			outcome.SignedOut = true

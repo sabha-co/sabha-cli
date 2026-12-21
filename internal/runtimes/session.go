@@ -150,7 +150,8 @@ func (p *process) signal(signal syscall.Signal, group bool) error {
 	return syscall.Kill(pid, signal)
 }
 
-func (p *process) kill() { p.signal(syscall.SIGKILL, true) } //nolint:errcheck // already gone is fine
+// kill ends the process group; one already gone is fine.
+func (p *process) kill() { _ = p.signal(syscall.SIGKILL, true) }
 
 // tail keeps the last few kilobytes written to it, to explain a failed run.
 type tail struct {

@@ -150,7 +150,7 @@ func (c *doctorCommand) reachable(ctx context.Context, url string) check {
 	if err != nil {
 		return check{Name: url, Status: fail, Message: "unreachable", Hint: "Check the address and this computer's connection."}
 	}
-	response.Body.Close()
+	_ = response.Body.Close()
 	if response.StatusCode >= 500 {
 		return check{Name: url, Status: warn, Message: "answering with " + response.Status}
 	}

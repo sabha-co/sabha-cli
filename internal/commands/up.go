@@ -51,7 +51,7 @@ Once paired, --install-service keeps it running in the background.`,
 	up.cmd.Flags().StringVar(&up.name, "name", "", "What to call this computer in Sabha")
 	up.cmd.Flags().BoolVar(&up.installService, "install-service", false, "Keep sabha up running in the background, starting at login")
 	up.cmd.Flags().BoolVar(&up.service, "service", false, "Run as the background service")
-	up.cmd.Flags().MarkHidden("service") //nolint:errcheck // the flag exists
+	_ = up.cmd.Flags().MarkHidden("service") // the flag exists
 
 	return up
 }
@@ -225,7 +225,7 @@ func (c *upCommand) resolveFolders() ([]string, error) {
 		if err != nil {
 			return nil, output.ErrUsage(fmt.Sprintf("%s isn't a folder", candidate))
 		}
-		root, err := exec.Command("git", "-C", absolute, "rev-parse", "--show-toplevel").Output()
+		root, err := exec.Command("git", "-C", absolute, "rev-parse", "--show-toplevel").Output() //nolint:gosec,noctx // an argument list, never a shell; the folder is the member's own
 		if err != nil {
 			hint := "Run sabha up inside a repository, or name one with --folder."
 			return nil, output.ErrUsageHint(candidate+" isn't inside a git repository.", hint)
@@ -304,7 +304,7 @@ func (c *upCommand) serve(ctx context.Context, settings *config.Config, store *c
 	case errors.Is(err, cable.ErrRefused):
 		tasks.Abandon()
 		settings.Remove(workspace.URL)
-		store.Delete(workspace.URL) //nolint:errcheck // the credential is dead either way
+		_ = store.Delete(workspace.URL) // the credential is dead either way
 		if saveErr := settings.Save(); saveErr != nil {
 			logger.Warn("forgetting the workspace", "error", saveErr)
 		}

@@ -168,7 +168,7 @@ func remember(dir string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(expectedConfig(dir), config, 0o600)
+	return os.WriteFile(expectedConfig(dir), config, 0o600) //nolint:gosec // the connector's own record beside the clone it made
 }
 
 // errConfigChanged means the clone's git settings aren't the ones the connector
@@ -177,7 +177,7 @@ var errConfigChanged = errors.New("the clone's git settings changed during the t
 
 // configIntact checks the clone's .git/config before any git command reads it.
 func configIntact(dir string) error {
-	want, err := os.ReadFile(expectedConfig(dir)) //nolint:gosec // the connector's own record
+	want, err := os.ReadFile(expectedConfig(dir))
 	if err != nil {
 		return errConfigChanged
 	}

@@ -325,7 +325,8 @@ func (s *codexSession) resultOf(status string, failure *struct {
 // is a failure its error output explains.
 func (s *codexSession) wait() {
 	exited := make(chan struct{})
-	go func() { s.process.cmd.Wait(); close(exited) }() //nolint:errcheck // the turn's status, not the exit code, says how it went
+	// The turn's status, not the exit code, says how it went.
+	go func() { _ = s.process.cmd.Wait(); close(exited) }()
 
 	select {
 	case <-exited:
@@ -387,7 +388,7 @@ func prepareCodexHome(home, member string) error {
 			if err != nil {
 				return err
 			}
-			if err := os.WriteFile(target, refreshed, 0o600); err != nil {
+			if err := os.WriteFile(target, refreshed, 0o600); err != nil { //nolint:gosec // the member's own Codex sign-in, put back where Codex keeps it
 				return err
 			}
 		}

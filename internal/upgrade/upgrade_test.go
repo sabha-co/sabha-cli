@@ -41,7 +41,7 @@ func TestAVerifiedReleaseReplacesTheBinaryInPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	contents, _ := os.ReadFile(path)
+	contents, _ := os.ReadFile(path) //nolint:gosec // the test's own temp folder
 	info, _ := os.Stat(path)
 	if string(contents) != "new sabha" || info.Mode().Perm() != 0o755 {
 		t.Errorf("after the upgrade: %q, mode %v", contents, info.Mode().Perm())
@@ -78,7 +78,7 @@ func TestReplacingThroughASymlinkReplacesItsTarget(t *testing.T) {
 	if err := upgrade.Replace(link, []byte("new sabha")); err != nil {
 		t.Fatal(err)
 	}
-	if contents, _ := os.ReadFile(target); string(contents) != "new sabha" {
+	if contents, _ := os.ReadFile(target); string(contents) != "new sabha" { //nolint:gosec // the test's own temp folder
 		t.Errorf("target = %q", contents)
 	}
 	if info, _ := os.Lstat(link); info.Mode()&os.ModeSymlink == 0 {

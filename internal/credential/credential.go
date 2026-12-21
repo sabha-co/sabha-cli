@@ -47,7 +47,7 @@ func (s *Store) Warning() string {
 
 func (s *Store) Save(workspaceURL, credential string) error {
 	if !strings.HasPrefix(credential, Prefix) {
-		return errors.New("Sabha sent something that isn't a device credential")
+		return errors.New("Sabha sent something that isn't a device credential") //nolint:staticcheck // Sabha is a name, and members read this
 	}
 
 	data, err := json.Marshal(entry{Credential: credential})
@@ -95,7 +95,7 @@ var installIDFormat = regexp.MustCompile(`^[0-9a-f]{32}$`)
 func InstallID(dir string) (string, error) {
 	path := filepath.Join(dir, "install_id")
 
-	if data, err := os.ReadFile(path); err == nil {
+	if data, err := os.ReadFile(path); err == nil { //nolint:gosec // the install id in the connector's own config folder
 		if id := strings.TrimSpace(string(data)); installIDFormat.MatchString(id) {
 			return id, nil
 		}

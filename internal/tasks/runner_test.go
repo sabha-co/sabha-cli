@@ -27,7 +27,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	for name, pkg := range map[string]string{"claude": "../testing/fakeclaude", "codex": "../testing/fakecodex"} {
-		if output, err := exec.Command("go", "build", "-o", filepath.Join(dir, name), pkg).CombinedOutput(); err != nil {
+		if output, err := exec.Command("go", "build", "-o", filepath.Join(dir, name), pkg).CombinedOutput(); err != nil { //nolint:gosec,noctx // builds the test's own fakes
 			panic(fmt.Sprintf("building %s: %s", name, output))
 		}
 	}
@@ -109,7 +109,7 @@ func (w *world) newRunner() *Runner {
 
 func (w *world) git(dir string, args ...string) string {
 	w.t.Helper()
-	output, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	output, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput() //nolint:gosec,noctx // the test's own git calls
 	if err != nil {
 		w.t.Fatalf("git %v: %s", args, output)
 	}
@@ -164,7 +164,7 @@ func (w *world) waiting() {
 // pushed is the branch's files on the origin, nil when it isn't there.
 func (w *world) pushed(branch string) map[string]string {
 	w.t.Helper()
-	if exec.Command("git", "-C", w.origin, "rev-parse", "--verify", "--quiet", branch).Run() != nil {
+	if exec.Command("git", "-C", w.origin, "rev-parse", "--verify", "--quiet", branch).Run() != nil { //nolint:gosec,noctx // the test's own git calls
 		return nil
 	}
 	files := map[string]string{}
@@ -176,7 +176,7 @@ func (w *world) pushed(branch string) map[string]string {
 
 func (w *world) runs(name string) []map[string]any {
 	w.t.Helper()
-	log, err := os.Open(filepath.Join(w.home, name+"-runs.jsonl"))
+	log, err := os.Open(filepath.Join(w.home, name+"-runs.jsonl")) //nolint:gosec // the test's own temp folder
 	if err != nil {
 		return nil
 	}

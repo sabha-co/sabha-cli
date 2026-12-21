@@ -99,7 +99,7 @@ func System() (*Env, error) {
 	}
 
 	run := func(ctx context.Context, name string, args ...string) ([]byte, error) {
-		return exec.CommandContext(ctx, name, args...).CombinedOutput()
+		return exec.CommandContext(ctx, name, args...).CombinedOutput() //nolint:gosec // an argument list, never a shell; the service manager names launchctl or systemctl
 	}
 
 	return &Env{
@@ -127,7 +127,7 @@ func System() (*Env, error) {
 
 // Execute runs sabha with args and returns its exit code.
 func Execute(ctx context.Context, env *Env, args []string) int {
-	root := newRootCommand(env)
+	root := newRootCommand(env) //nolint:contextcheck // its commands take ctx from cobra's ExecuteContext below
 	root.SetArgs(args)
 	root.SetOut(env.Stdout)
 	root.SetErr(env.Stderr)
@@ -139,12 +139,12 @@ func Execute(ctx context.Context, env *Env, args []string) int {
 
 	failure := typed(err)
 	if env.styled() {
-		fmt.Fprintln(env.Stderr, "Error: "+failure.Message)
+		_, _ = fmt.Fprintln(env.Stderr, "Error: "+failure.Message)
 		if failure.Hint != "" {
-			fmt.Fprintln(env.Stderr, "Hint:  "+failure.Hint)
+			_, _ = fmt.Fprintln(env.Stderr, "Hint:  "+failure.Hint)
 		}
 	} else {
-		output.New(output.Options{Format: output.FormatJSON, Writer: env.Stdout}).Err(failure) //nolint:errcheck // nowhere left to report a failed write
+		_ = output.New(output.Options{Format: output.FormatJSON, Writer: env.Stdout}).Err(failure) // nowhere left to report a failed write
 	}
 
 	return failure.ExitCode()
@@ -190,7 +190,7 @@ func (e *Env) styled() bool {
 func (e *Env) ok(data any, summary string, lines ...string) error {
 	if e.styled() {
 		for _, line := range lines {
-			fmt.Fprintln(e.Stdout, line)
+			_, _ = fmt.Fprintln(e.Stdout, line)
 		}
 		return nil
 	}
@@ -200,7 +200,7 @@ func (e *Env) ok(data any, summary string, lines ...string) error {
 // say tells the person running sabha what's happening, on stderr so stdout
 // stays the command's result.
 func (e *Env) say(format string, args ...any) {
-	fmt.Fprintf(e.Stderr, format+"\n", args...)
+	_, _ = fmt.Fprintf(e.Stderr, format+"\n", args...)
 }
 
 func (e *Env) logger() *slog.Logger {
@@ -231,7 +231,9 @@ func unexpected(err error) *output.Error {
 
 func computerName() string {
 	if runtime.GOOS == "darwin" {
-		if name, err := exec.Command("scutil", "--get", "ComputerName").Output(); err == nil && strings.TrimSpace(string(name)) != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if name, err := exec.CommandContext(ctx, "scutil", "--get", "ComputerName").Output(); err == nil && strings.TrimSpace(string(name)) != "" {
 			return strings.TrimSpace(string(name))
 		}
 	}

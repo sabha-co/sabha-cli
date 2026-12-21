@@ -99,10 +99,10 @@ func (c *Config) Save() error {
 	if err != nil {
 		return fmt.Errorf("writing %s: %w", c.path, err)
 	}
-	defer os.Remove(temp.Name())
+	defer os.Remove(temp.Name()) //nolint:errcheck // gone already once renamed into place
 
 	if _, err := temp.Write(append(data, '\n')); err != nil {
-		temp.Close()
+		_ = temp.Close()
 		return fmt.Errorf("writing %s: %w", c.path, err)
 	}
 	if err := temp.Close(); err != nil {

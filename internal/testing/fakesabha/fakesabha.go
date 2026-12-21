@@ -21,7 +21,7 @@ import (
 
 const (
 	// Credential is the device credential approved pairings hand out.
-	Credential = "sabha_device_0123456789abcdef"
+	Credential = "sabha_device_0123456789abcdef" //nolint:gosec // a test credential no Sabha issues
 	// Code is the code every pairing shows.
 	Code = "ABCD-EFGH"
 	// Channel is the channel the connector subscribes to.
@@ -102,7 +102,7 @@ func (s *Sabha) Revoke() {
 
 	for _, conn := range conns {
 		conn.send(map[string]any{"type": "disconnect", "reason": "remote", "reconnect": false})
-		conn.Close()
+		_ = conn.Close()
 	}
 }
 
@@ -116,7 +116,7 @@ func (s *Sabha) HangUp() {
 
 	for _, conn := range conns {
 		conn.send(map[string]any{"type": "disconnect", "reason": "remote", "reconnect": false})
-		conn.Close()
+		_ = conn.Close()
 	}
 }
 
@@ -128,7 +128,7 @@ func (s *Sabha) Drop() {
 	s.mu.Unlock()
 
 	for _, conn := range conns {
-		conn.Close()
+		_ = conn.Close()
 	}
 }
 
@@ -205,7 +205,7 @@ func (s *Sabha) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		s.requests = append(s.requests, request)
 		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(map[string]any{ //nolint:errcheck // a test server
+		_ = json.NewEncoder(w).Encode(map[string]any{ // a test server
 			"code": Code, "poll_secret": "poll-secret", "expires_at": time.Now().Add(10 * time.Minute), "interval": 0,
 			"approval_url": s.Server.URL + "/users/me/connections/devices/approvals/new", "cable_url": "/cable",
 		})
@@ -213,16 +213,16 @@ func (s *Sabha) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Header.Get("Authorization") != "Bearer poll-secret" || s.expired || s.collected:
 			w.WriteHeader(http.StatusGone)
-			json.NewEncoder(w).Encode(map[string]any{"status": "expired"}) //nolint:errcheck // a test server
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "expired"}) // a test server
 		case s.approved:
 			s.collected = true
-			json.NewEncoder(w).Encode(map[string]any{ //nolint:errcheck // a test server
+			_ = json.NewEncoder(w).Encode(map[string]any{ // a test server
 				"status": "approved", "credential": Credential, "device": map[string]any{"id": 7, "name": "Ada's MacBook"},
 				"cable_url": "/cable", "minimum_connector_version": s.MinimumVersion,
 			})
 		default:
 			w.WriteHeader(http.StatusAccepted)
-			json.NewEncoder(w).Encode(map[string]any{"status": "pending"}) //nolint:errcheck // a test server
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "pending"}) // a test server
 		}
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)

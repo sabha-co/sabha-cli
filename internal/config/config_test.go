@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -35,7 +36,7 @@ func TestConfigSavesOwnerOnlyAndReadsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := config.Only(); err != ErrNotPaired {
+	if _, err := config.Only(); !errors.Is(err, ErrNotPaired) {
 		t.Fatalf("Only() on an empty config = %v, want ErrNotPaired", err)
 	}
 

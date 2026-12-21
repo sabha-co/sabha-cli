@@ -65,7 +65,7 @@ func newHarness(t *testing.T) *harness {
 	t.Setenv(credential.NoKeyringEnv, "1")
 
 	repo := t.TempDir()
-	if output, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
+	if output, err := exec.CommandContext(t.Context(), "git", "init", "-q", repo).CombinedOutput(); err != nil { //nolint:gosec // the test's own temp folder
 		t.Fatalf("git init: %s", output)
 	}
 	repo, _ = filepath.EvalSymlinks(repo)
@@ -307,7 +307,7 @@ func TestInstallServiceWaitsForAPairingThenWritesTheUnit(t *testing.T) {
 		t.Fatalf("exit = %d: %s", code, h.stdout)
 	}
 	path, _ := h.env.Service.Path()
-	unit, err := os.ReadFile(path)
+	unit, err := os.ReadFile(path) //nolint:gosec // the test's own temp folder
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func TestUpWithOtherFoldersOffersThemInstead(t *testing.T) {
 	h := newHarness(t)
 	h.pairDirectly(t)
 	other := t.TempDir()
-	exec.Command("git", "init", "-q", other).Run() //nolint:errcheck // the assertions below catch a failed init
+	_ = exec.CommandContext(t.Context(), "git", "init", "-q", other).Run() //nolint:gosec // the assertions below catch a failed init
 	other, _ = filepath.EvalSymlinks(other)
 
 	cancel, done := h.start(t, "up", "--folder", other)
@@ -417,7 +417,7 @@ func TestUpgradeReplacesSabhaOnlyWithAVerifiedReleaseAndRestartsTheService(t *te
 	if code := h.run(t, "upgrade"); code != 7 {
 		t.Errorf("a tampered download: exit = %d, want 7", code)
 	}
-	if contents, _ := os.ReadFile(installed); string(contents) != "old sabha" {
+	if contents, _ := os.ReadFile(installed); string(contents) != "old sabha" { //nolint:gosec // the test's own temp folder
 		t.Errorf("a tampered download changed sabha to %q", contents)
 	}
 
@@ -425,7 +425,7 @@ func TestUpgradeReplacesSabhaOnlyWithAVerifiedReleaseAndRestartsTheService(t *te
 	if code := h.run(t, "upgrade"); code != 0 {
 		t.Fatalf("exit = %d: %s", code, h.stdout)
 	}
-	if contents, _ := os.ReadFile(installed); string(contents) != "new sabha" {
+	if contents, _ := os.ReadFile(installed); string(contents) != "new sabha" { //nolint:gosec // the test's own temp folder
 		t.Errorf("sabha is %q after the upgrade", contents)
 	}
 	if !slices.Contains(*h.ran, "systemctl --user restart sabha.service") {

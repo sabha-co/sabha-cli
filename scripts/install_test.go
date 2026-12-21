@@ -17,7 +17,7 @@ func install(t *testing.T, tampered bool) (string, string, error) {
 	updater := fakerelease.Serve(t, fakerelease.Release{Version: "9.0.0", GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Binary: []byte("new sabha"), Tampered: tampered})
 	dir := filepath.Join(t.TempDir(), "bin")
 
-	script := exec.Command("sh", "install.sh")
+	script := exec.CommandContext(t.Context(), "sh", "install.sh")
 	script.Env = append(os.Environ(), "SABHA_VERSION=9.0.0", "SABHA_INSTALL_DIR="+dir, "SABHA_DOWNLOAD_URL="+updater.Downloads)
 	output, err := script.CombinedOutput()
 	return dir, string(output), err
@@ -33,7 +33,7 @@ func TestTheInstallerPutsAVerifiedSabhaInTheMembersOwnFolder(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o755 {
 		t.Fatalf("installed sabha: %v, %v", info, err)
 	}
-	if contents, _ := os.ReadFile(filepath.Join(dir, "sabha")); string(contents) != "new sabha" {
+	if contents, _ := os.ReadFile(filepath.Join(dir, "sabha")); string(contents) != "new sabha" { //nolint:gosec // the test's own install folder
 		t.Errorf("installed %q", contents)
 	}
 	if !strings.Contains(output, "Installed sabha 9.0.0") {

@@ -77,7 +77,7 @@ func (m Manager) Install(ctx context.Context, unit Unit) ([]string, error) {
 	}
 
 	contents := m.render(unit)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return nil, fmt.Errorf("creating %s: %w", filepath.Dir(path), err)
 	}
 	if err := os.MkdirAll(filepath.Dir(unit.LogPath), 0o700); err != nil {
@@ -89,7 +89,7 @@ func (m Manager) Install(ctx context.Context, unit Unit) ([]string, error) {
 
 	switch m.GOOS {
 	case "darwin":
-		m.Run(ctx, "launchctl", "bootout", m.domain()+"/"+Label) //nolint:errcheck // nothing to stop on a first install
+		_, _ = m.Run(ctx, "launchctl", "bootout", m.domain()+"/"+Label) // nothing to stop on a first install
 		if output, err := m.Run(ctx, "launchctl", "bootstrap", m.domain(), path); err != nil {
 			return nil, fmt.Errorf("starting the service: %s", strings.TrimSpace(string(output)))
 		}
@@ -153,7 +153,7 @@ func (m Manager) Serves(workspaceURL string) bool {
 	if err != nil || !m.ours(path) {
 		return false
 	}
-	contents, _ := os.ReadFile(path)
+	contents, _ := os.ReadFile(path) //nolint:gosec // the unit file this manager writes
 	return strings.Contains(string(contents), m.quote(workspaceURL))
 }
 
@@ -169,15 +169,15 @@ func (m Manager) Remove(ctx context.Context) (bool, error) {
 
 	switch m.GOOS {
 	case "darwin":
-		m.Run(ctx, "launchctl", "bootout", m.domain()+"/"+Label) //nolint:errcheck // already stopped is fine
+		_, _ = m.Run(ctx, "launchctl", "bootout", m.domain()+"/"+Label) // already stopped is fine
 	default:
-		m.Run(ctx, "systemctl", "--user", "disable", "--now", UnitName) //nolint:errcheck // already stopped is fine
+		_, _ = m.Run(ctx, "systemctl", "--user", "disable", "--now", UnitName) // already stopped is fine
 	}
 	if err := os.Remove(path); err != nil {
 		return false, fmt.Errorf("deleting %s: %w", path, err)
 	}
 	if m.GOOS == "linux" {
-		m.Run(ctx, "systemctl", "--user", "daemon-reload") //nolint:errcheck // the unit is gone either way
+		_, _ = m.Run(ctx, "systemctl", "--user", "daemon-reload") // the unit is gone either way
 	}
 
 	return true, nil
@@ -200,7 +200,7 @@ func (m Manager) quote(value string) string {
 func (m Manager) domain() string { return fmt.Sprintf("gui/%d", m.UID) }
 
 func (m Manager) ours(path string) bool {
-	contents, err := os.ReadFile(path)
+	contents, err := os.ReadFile(path) //nolint:gosec // the unit path this manager owns
 	return err == nil && strings.Contains(string(contents), marker)
 }
 

@@ -46,7 +46,7 @@ func System() Detector {
 	return Detector{
 		LookPath: exec.LookPath,
 		Run: func(ctx context.Context, path string, args ...string) ([]byte, error) {
-			return exec.CommandContext(ctx, path, args...).CombinedOutput()
+			return exec.CommandContext(ctx, path, args...).CombinedOutput() //nolint:gosec // an argument list, never a shell; path is a runtime found on PATH
 		},
 	}
 }

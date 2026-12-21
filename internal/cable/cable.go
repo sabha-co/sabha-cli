@@ -129,7 +129,7 @@ func (s *Socket) connect(ctx context.Context) error {
 		actioncable.WithProtocols(extended{}),
 	}
 	client := actioncable.New(s.options.URL, append(settings, s.options.ClientOptions...)...)
-	defer client.Close()
+	defer client.Close() //nolint:errcheck // done with the client whatever closing it says
 
 	if err := client.Connect(ctx); err != nil {
 		return err
@@ -251,7 +251,7 @@ func refusedFrame(frame Frame) error {
 	var refusal struct {
 		Message string `json:"message"`
 	}
-	json.Unmarshal(frame.Raw, &refusal) //nolint:errcheck // a refusal is final whatever it says
+	_ = json.Unmarshal(frame.Raw, &refusal) // a refusal is final whatever it says
 	if refusal.Message == "" {
 		refusal.Message = "This Sabha needs a newer sabha. Run sabha upgrade, then sabha up."
 	}
