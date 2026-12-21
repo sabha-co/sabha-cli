@@ -63,3 +63,7 @@ make hooks      # run make check before each commit
 ```
 
 `AGENTS.md` holds the repository's rules. `RELEASING.md` covers releases.
+
+## License
+
+MIT. See `LICENSE`.

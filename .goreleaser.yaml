@@ -34,7 +34,7 @@ notarize:
 archives:
   - formats: [tar.gz]
     name_template: "sabha_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    files: [README.md]
+    files: [README.md, LICENSE]
 
 checksum:
   name_template: checksums.txt
@@ -53,6 +53,7 @@ nfpms:
     vendor: Sabha
     homepage: https://sabha.co
     maintainer: Sabha
+    license: MIT
     description: Lets Sabha's agent hand coding tasks to Claude Code or Codex on this computer.
     formats: [deb, rpm]
     bindir: /usr/bin
