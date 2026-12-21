@@ -50,7 +50,7 @@ Exit codes follow basecamp/cli's convention: 0 OK, 1 usage, 2 not found, 3 auth,
 
 - **The credential** for each workspace, in the system keyring. Where there's no keyring, it goes in `~/.config/sabha/credentials.json`, readable only by you. Set `SABHA_NO_KEYRING=1` to use the file anyway.
 - **`~/.config/sabha/config.json`**: the paired workspaces and the folders each one serves.
-- **`~/.local/share/sabha/`**: the service's log.
+- **`~/.local/share/sabha/`**: the service's log, and for each workspace the clones tasks work in and a record of each task, so a task paused by a restart can carry on. Codex's own settings for tasks live in `codex/` there, holding only a link to your Codex sign-in.
 
 Disconnecting the computer in Sabha stops `sabha up` at once, cancels its tasks without pushing them, and makes it forget the credential.
 
