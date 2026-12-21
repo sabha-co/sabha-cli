@@ -1,0 +1,3 @@
+#!/bin/sh
+# Runs the repository's gate before every commit; see AGENTS.md.
+exec make check
