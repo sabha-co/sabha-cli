@@ -59,11 +59,13 @@ internal/config/     the config file: paired workspaces and the folders each ser
 internal/pairing/    the pairing request and poll
 internal/credential/ keyring with file fallback, install id
 internal/cable/      the Action Cable connection to the workspace
-internal/runtimes/   finding claude and codex, their versions and sign-in
+internal/runtimes/   finding claude and codex; running one sandboxed (its settings, stream-json or app-server)
+internal/tasks/      a task's life: its clone, the runtime run, commit, the CI hold and push; records survive restarts
 internal/service/    launchd and systemd units
 internal/upgrade/    self-update for script installs
 internal/testing/fakesabha/    an httptest fake of the pairing endpoints and the cable
 internal/testing/fakerelease/  a GitHub release, for upgrade and install.sh
+internal/testing/fakeclaude/, fakecodex/  stand-ins for the runtimes, scripted by the task's instructions (fakeruntime)
 scripts/             install.sh (no sudo, checksum-verified) and release.sh; RELEASING.md says how to cut a release
 spike/               the runtime checks the design rests on; not shipped
 docs/basecamp-cli/   basecamp/cli's rubric and conventions, unchanged

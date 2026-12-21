@@ -105,26 +105,16 @@ func signInHint(name string) string {
 // sandboxCheck looks for what the runtimes' sandboxes need: Seatbelt on macOS,
 // bubblewrap and socat on Linux.
 func (c *doctorCommand) sandboxCheck() check {
-	switch runtime.GOOS {
-	case "darwin":
-		if _, err := exec.LookPath("sandbox-exec"); err != nil {
-			return check{Name: "Sandbox", Status: fail, Message: "sandbox-exec is missing", Hint: "Tasks run only under macOS's sandbox."}
-		}
-		return check{Name: "Sandbox", Status: pass, Message: "macOS sandbox available"}
-	case "linux":
-		missing := []string{}
-		for _, tool := range []string{"bwrap", "socat"} {
-			if _, err := exec.LookPath(tool); err != nil {
-				missing = append(missing, tool)
-			}
-		}
-		if len(missing) > 0 {
-			return check{Name: "Sandbox", Status: fail, Message: fmt.Sprintf("missing %v", missing), Hint: "Install bubblewrap and socat, such as sudo apt install bubblewrap socat."}
-		}
-		return check{Name: "Sandbox", Status: pass, Message: "bubblewrap and socat installed"}
-	default:
-		return check{Name: "Sandbox", Status: fail, Message: "tasks run only on macOS and Linux"}
+	missing := runtimes.SandboxMissing(runtime.GOOS, exec.LookPath)
+	switch {
+	case missing == "":
+		return check{Name: "Sandbox", Status: pass, Message: "available"}
+	case runtime.GOOS == "linux":
+		return check{Name: "Sandbox", Status: fail, Message: "missing " + missing, Hint: "Install bubblewrap and socat, such as sudo apt install bubblewrap socat."}
+	case runtime.GOOS == "darwin":
+		return check{Name: "Sandbox", Status: fail, Message: "sandbox-exec is missing", Hint: "Tasks run only under macOS's sandbox."}
 	}
+	return check{Name: "Sandbox", Status: fail, Message: "tasks run only on macOS and Linux"}
 }
 
 func (c *doctorCommand) workspaceChecks(ctx context.Context, reported []runtimes.Reported) []check {

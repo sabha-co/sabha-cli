@@ -18,8 +18,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
+
+	"github.com/sabha-co/sabha-cli/internal/version"
 )
 
 // Repository is where sabha's releases are published.
@@ -140,36 +141,11 @@ func Managed(executable string) string {
 // Newer reports whether candidate is a later release than current. A current
 // version that isn't a release, such as a local build, is always older.
 func Newer(candidate, current string) bool {
-	next, ok := parse(candidate)
-	if !ok {
+	if _, ok := version.Compare(candidate, candidate); !ok {
 		return false
 	}
-	have, ok := parse(current)
-	if !ok {
-		return true
-	}
-	for i := range next {
-		if next[i] != have[i] {
-			return next[i] > have[i]
-		}
-	}
-	return false
-}
-
-func parse(version string) ([3]int, bool) {
-	var parts [3]int
-	fields := strings.SplitN(strings.TrimPrefix(version, "v"), ".", 3)
-	if len(fields) != 3 {
-		return parts, false
-	}
-	for i, field := range fields {
-		n, err := strconv.Atoi(field)
-		if err != nil || n < 0 {
-			return parts, false
-		}
-		parts[i] = n
-	}
-	return parts, true
+	order, ok := version.Compare(candidate, current)
+	return !ok || order > 0
 }
 
 func checksumFor(sums []byte, name string) (string, bool) {

@@ -265,9 +265,12 @@ func (c *upCommand) install(ctx context.Context, workspace config.Workspace) err
 // serve holds the socket until the run is stopped or Sabha refuses the computer.
 func (c *upCommand) serve(ctx context.Context, settings *config.Config, store *credential.Store, workspace config.Workspace, secret string) error {
 	logger := c.env.logger()
-	tasks := c.env.NewTasks(logger)
+	var socket *cable.Socket
+	tasks := c.env.NewTasks(TaskSetup{Logger: logger, Workspace: workspace, Report: func(ctx context.Context, action string, data map[string]any) error {
+		return socket.Perform(ctx, action, data)
+	}})
 
-	socket := cable.New(cable.Options{
+	socket = cable.New(cable.Options{
 		URL:        workspace.CableURL,
 		Credential: secret,
 		Version:    version.Version,
@@ -276,6 +279,7 @@ func (c *upCommand) serve(ctx context.Context, settings *config.Config, store *c
 		Running:    tasks.Running,
 		OnFrame:    func(frame cable.Frame) { tasks.Handle(ctx, frame) },
 		OnOnline: func(reconnected bool) {
+			go tasks.Online(ctx)
 			if reconnected {
 				logger.Info("Back online")
 			} else {
@@ -295,6 +299,7 @@ func (c *upCommand) serve(ctx context.Context, settings *config.Config, store *c
 	var outdated *cable.OutdatedError
 	switch {
 	case err == nil:
+		tasks.Close()
 		return nil
 	case errors.Is(err, cable.ErrRefused):
 		tasks.Abandon()
@@ -308,6 +313,7 @@ func (c *upCommand) serve(ctx context.Context, settings *config.Config, store *c
 		tasks.Abandon()
 		return c.final(&output.Error{Code: output.CodeForbidden, Message: outdated.Message, Hint: "Run sabha upgrade, then sabha up."})
 	default:
+		tasks.Close()
 		return &output.Error{Code: output.CodeNetwork, Message: "Lost the connection to " + workspace.URL, Hint: err.Error(), Retryable: true, Cause: err}
 	}
 }

@@ -4,6 +4,8 @@
 package config
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -147,6 +149,24 @@ func (c *Config) Remove(url string) bool {
 	before := len(c.Workspaces)
 	c.Workspaces = slices.DeleteFunc(c.Workspaces, func(w Workspace) bool { return w.URL == url })
 	return len(c.Workspaces) != before
+}
+
+// WorkspaceDir is the folder under dataDir holding one workspace's clones and
+// tasks, named for its host with a short hash so two workspaces on one host
+// stay apart.
+func WorkspaceDir(dataDir, workspaceURL string) string {
+	sum := sha256.Sum256([]byte(workspaceURL))
+	host := workspaceURL
+	if parsed, err := url.Parse(workspaceURL); err == nil && parsed.Host != "" {
+		host = parsed.Host
+	}
+	host = strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '-' {
+			return r
+		}
+		return '-'
+	}, host)
+	return filepath.Join(dataDir, "workspaces", host+"-"+hex.EncodeToString(sum[:4]))
 }
 
 // NormalizeURL turns what a member typed into the workspace's address: https,

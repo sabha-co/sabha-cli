@@ -26,17 +26,29 @@ import (
 	"github.com/sabha-co/sabha-cli/internal/config"
 	"github.com/sabha-co/sabha-cli/internal/runtimes"
 	"github.com/sabha-co/sabha-cli/internal/service"
+	"github.com/sabha-co/sabha-cli/internal/tasks"
 	"github.com/sabha-co/sabha-cli/internal/upgrade"
 	"github.com/sabha-co/sabha-cli/internal/version"
 )
 
-// Tasks runs the tasks Sabha sends. It's told every frame, names what it's
-// still running when the socket comes back, and abandons everything, pushing
-// nothing, when Sabha refuses the computer.
+// Tasks runs the tasks Sabha sends. It's told every frame and each time the
+// socket comes back, names what it's still running, stops its runtimes when
+// sabha up ends, and abandons everything, pushing nothing, when Sabha refuses
+// the computer.
 type Tasks interface {
 	Handle(ctx context.Context, frame cable.Frame)
 	Running() []int64
+	Online(ctx context.Context)
+	Close()
 	Abandon()
+}
+
+// TaskSetup is what a workspace's Tasks are built with.
+type TaskSetup struct {
+	Logger    *slog.Logger
+	Workspace config.Workspace
+	// Report sends an action to Sabha over the workspace's socket.
+	Report func(ctx context.Context, action string, data map[string]any) error
 }
 
 // Env is everything a command reaches outside itself.
@@ -52,8 +64,8 @@ type Env struct {
 	Executable     func() (string, error)
 	Getenv         func(string) string
 	Upgrade        upgrade.Updater
-	// NewTasks builds what runs tasks for a socket.
-	NewTasks func(logger *slog.Logger) Tasks
+	// NewTasks builds what runs a workspace's tasks.
+	NewTasks func(setup TaskSetup) Tasks
 
 	// For tests: the cable transport, a faster pairing poll and heartbeat.
 	CableOptions []actioncable.Option
@@ -101,7 +113,15 @@ func System() (*Env, error) {
 		Executable:   executable,
 		Getenv:       os.Getenv,
 		Upgrade:      upgrade.New(&http.Client{Timeout: 5 * time.Minute}, runtime.GOOS, runtime.GOARCH),
-		NewTasks:     func(logger *slog.Logger) Tasks { return idleTasks{logger} },
+		NewTasks: func(setup TaskSetup) Tasks {
+			return tasks.New(tasks.Options{
+				Dir: config.WorkspaceDir(dataDir, setup.Workspace.URL), Folders: setup.Workspace.Folders,
+				ConfigDir: configDir, CodexHome: filepath.Join(dataDir, "codex"), Home: home, GOOS: runtime.GOOS,
+				Detector: runtimes.System(), Getenv: os.Getenv,
+				Sandbox: func() string { return runtimes.SandboxMissing(runtime.GOOS, exec.LookPath) },
+				Report:  setup.Report, Logger: setup.Logger,
+			})
+		},
 	}, nil
 }
 
@@ -250,17 +270,3 @@ func sameFile(a, b string) (bool, error) {
 	}
 	return os.SameFile(first, second), nil
 }
-
-// idleTasks stands in until this build can run tasks: it leaves them queued in
-// Sabha, which sends them again on the next connection.
-type idleTasks struct{ logger *slog.Logger }
-
-func (t idleTasks) Handle(_ context.Context, frame cable.Frame) {
-	if frame.Type == "task" {
-		t.logger.Warn("Sabha sent a task, but this build of sabha can't run tasks yet; it stays queued", "task", frame.TaskID)
-	}
-}
-
-func (idleTasks) Running() []int64 { return nil }
-
-func (idleTasks) Abandon() {}

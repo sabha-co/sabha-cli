@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,6 +45,8 @@ type fakeTasks struct {
 
 func (f *fakeTasks) Handle(context.Context, cable.Frame) {}
 func (f *fakeTasks) Running() []int64                    { f.mu.Lock(); defer f.mu.Unlock(); return f.running }
+func (f *fakeTasks) Online(context.Context)              {}
+func (f *fakeTasks) Close()                              {}
 func (f *fakeTasks) Abandon()                            { f.mu.Lock(); defer f.mu.Unlock(); f.abandoned, f.running = true, nil }
 func (f *fakeTasks) wasAbandoned() bool                  { f.mu.Lock(); defer f.mu.Unlock(); return f.abandoned }
 
@@ -107,7 +108,7 @@ func newHarness(t *testing.T) *harness {
 		ComputerName: func() string { return "Ada's MacBook" },
 		Executable:   func() (string, error) { return "/usr/local/bin/sabha", nil },
 		Getenv:       func(name string) string { return map[string]string{"PATH": "/usr/local/bin:/usr/bin"}[name] },
-		NewTasks:     func(*slog.Logger) Tasks { return tasks },
+		NewTasks:     func(TaskSetup) Tasks { return tasks },
 		CableOptions: []actioncable.Option{actioncable.WithTransport(sabha.Transport()), actioncable.WithBackoff(5*time.Millisecond, 20*time.Millisecond)},
 		PollInterval: 10 * time.Millisecond,
 		Heartbeat:    time.Hour,
