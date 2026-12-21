@@ -41,6 +41,9 @@ type Sabha struct {
 	Server *httptest.Server
 	// MinimumVersion is the oldest connector the channel takes.
 	MinimumVersion string
+	// Subprotocols are the ones the socket speaks, in its own preference, as
+	// anycable-go lists them: the plain protocol first, then its extended one.
+	Subprotocols []string
 
 	mu         sync.Mutex
 	requests   []map[string]any
@@ -50,6 +53,7 @@ type Sabha struct {
 	refused    map[string]bool
 	conns      []*conn
 	dials      int
+	negotiated string
 	subscribed chan map[string]any
 	performed  chan Performed
 }
@@ -59,6 +63,7 @@ func New(t testing.TB) *Sabha {
 
 	sabha := &Sabha{
 		MinimumVersion: "0.1.0",
+		Subprotocols:   []string{actioncable.SubprotocolV1JSON, "actioncable-v1-ext-json"},
 		refused:        map[string]bool{},
 		subscribed:     make(chan map[string]any, 16),
 		performed:      make(chan Performed, 256),
@@ -129,6 +134,9 @@ func (s *Sabha) Drop() {
 
 // Dials counts the connections the connector opened.
 func (s *Sabha) Dials() int { s.mu.Lock(); defer s.mu.Unlock(); return s.dials }
+
+// Negotiated is the subprotocol the last connection settled on.
+func (s *Sabha) Negotiated() string { s.mu.Lock(); defer s.mu.Unlock(); return s.negotiated }
 
 // Transport is the cable transport that reaches this Sabha.
 func (s *Sabha) Transport() actioncable.Transport { return transport{s} }
@@ -223,12 +231,28 @@ func (s *Sabha) serveHTTP(w http.ResponseWriter, r *http.Request) {
 
 type transport struct{ sabha *Sabha }
 
+// negotiate picks the first subprotocol in this Sabha's own preference that
+// the client offered, as anycable-go's upgrader does, or the sentinel when
+// there is none in common.
+func (s *Sabha) negotiate(offered []string) string {
+	for _, spoken := range s.Subprotocols {
+		for _, name := range offered {
+			if name == spoken {
+				return name
+			}
+		}
+	}
+	return actioncable.SubprotocolUnsupported
+}
+
 func (t transport) Dial(_ context.Context, _ string, options actioncable.DialOptions) (actioncable.Conn, error) {
 	s := t.sabha
 	conn := &conn{sabha: s, incoming: make(chan []byte, 256), closed: make(chan struct{})}
 
 	s.mu.Lock()
 	s.dials++
+	conn.subprotocol = s.negotiate(options.Subprotocols)
+	s.negotiated = conn.subprotocol
 	credential := strings.TrimPrefix(options.Header.Get("Authorization"), "Bearer ")
 	refused := credential != Credential || s.refused[credential]
 	if !refused {
@@ -252,11 +276,13 @@ type conn struct {
 	closed   chan struct{}
 	once     sync.Once
 
+	subprotocol string
+
 	mu         sync.Mutex
 	subscribed string
 }
 
-func (c *conn) Subprotocol() string { return actioncable.SubprotocolV1JSON }
+func (c *conn) Subprotocol() string { return c.subprotocol }
 
 func (c *conn) Read(ctx context.Context) ([]byte, error) {
 	select {

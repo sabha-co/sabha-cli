@@ -58,6 +58,9 @@ func TestTheSocketSubscribesReportsItsRunningTasksAndHandsOnFrames(t *testing.T)
 	cancel, done := run(t, socketFor(sabha, fakesabha.Credential, frames))
 
 	params := sabha.Subscribed(t)
+	if got := sabha.Negotiated(); got != SubprotocolExtended {
+		t.Errorf("spoke %q; AnyCable keeps a computer's presence only on %q", got, SubprotocolExtended)
+	}
 	if params["version"] != "0.1.0" || params["runtimes"].([]any)[0].(map[string]any)["name"] != "claude" || params["folders"].([]any)[0] != "~/code/app" {
 		t.Errorf("subscribed with %v", params)
 	}
@@ -78,6 +81,19 @@ func TestTheSocketSubscribesReportsItsRunningTasksAndHandsOnFrames(t *testing.T)
 	cancel()
 	if err := ended(t, done); err != nil {
 		t.Errorf("Run after cancel = %v, want nil", err)
+	}
+}
+
+func TestAServerWithoutTheExtendedProtocolStopsTheSocket(t *testing.T) {
+	sabha := fakesabha.New(t)
+	sabha.Subprotocols = []string{actioncable.SubprotocolV1JSON}
+	_, done := run(t, socketFor(sabha, fakesabha.Credential, make(chan Frame, 4)))
+
+	if err := ended(t, done); !errors.Is(err, actioncable.ErrUnsupportedSubprotocol) {
+		t.Fatalf("Run = %v, want ErrUnsupportedSubprotocol", err)
+	}
+	if dials := sabha.Dials(); dials != 1 {
+		t.Errorf("dialed %d times; a server that can't speak it won't learn to", dials)
 	}
 }
 

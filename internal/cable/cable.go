@@ -124,6 +124,9 @@ func (s *Socket) connect(ctx context.Context) error {
 		actioncable.WithStopOnError(refused),
 		actioncable.WithBackoff(time.Second, time.Minute),
 		actioncable.WithLogger(slogLogger{s.logger}),
+		// The only one offered: anycable-go picks by its own preference, which
+		// puts the plain protocol first, and Sabha always runs behind it.
+		actioncable.WithProtocols(extended{}),
 	}
 	client := actioncable.New(s.options.URL, append(settings, s.options.ClientOptions...)...)
 	defer client.Close()
