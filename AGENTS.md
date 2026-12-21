@@ -4,10 +4,6 @@
 
 The rules below are the standard for this repository. They are not suggestions: a change that breaks one is wrong even if it works, and `make check` must pass before anything is committed.
 
-## Private
-
-This repository is private, like the Sabha fork it serves (`~/dev/sabha-ai`). Nothing from it goes to an outside service, issue, gist or public repository.
-
 - No plan markers (unit, phase or decision ids) in code, tests, comments or commit messages.
 - No AI attribution in commits (no `Co-Authored-By` lines).
 - Commit only when asked. Stage named paths, never `git commit -a` or `git add .`.
@@ -38,7 +34,7 @@ The connector runs other people's instructions on a member's own machine. These 
 
 ## The other side
 
-The server is `~/dev/sabha-ai`. Read it rather than guess:
+The server is `sabha-co/sabha-ai`, which stays private until it merges into the public `sabha-co/sabha`. Read it rather than guess:
 
 | What | Where in sabha-ai |
 |---|---|
