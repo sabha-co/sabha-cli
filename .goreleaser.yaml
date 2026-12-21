@@ -1,0 +1,78 @@
+# Builds a sabha release from a v* tag: binaries for macOS and Linux, signed and
+# notarized on macOS, checksums signed with Sigstore, deb and rpm packages, and
+# the Homebrew cask. RELEASING.md says how to cut one.
+version: 2
+project_name: sabha
+
+builds:
+  - id: sabha
+    main: ./cmd/sabha
+    binary: sabha
+    env: [CGO_ENABLED=0]
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X github.com/sabha-co/sabha-cli/internal/version.Version={{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+notarize:
+  macos:
+    - enabled: '{{ isEnvSet "MACOS_SIGN_P12" }}'
+      ids: [sabha]
+      sign:
+        certificate: "{{ .Env.MACOS_SIGN_P12 }}"
+        password: "{{ .Env.MACOS_SIGN_PASSWORD }}"
+      notarize:
+        issuer_id: "{{ .Env.MACOS_NOTARY_ISSUER_ID }}"
+        key_id: "{{ .Env.MACOS_NOTARY_KEY_ID }}"
+        key: "{{ .Env.MACOS_NOTARY_KEY }}"
+        wait: true
+        timeout: 20m
+
+# install.sh and sabha upgrade both read these names.
+archives:
+  - formats: [tar.gz]
+    name_template: "sabha_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [README.md]
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+# Keyless: the bundle carries a certificate naming this repository's release
+# workflow and tag, which install.sh checks when cosign is installed.
+signs:
+  - cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args: [sign-blob, "--bundle=${signature}", "${artifact}", --yes]
+
+nfpms:
+  - package_name: sabha
+    vendor: Sabha
+    homepage: https://sabha.co
+    maintainer: Sabha
+    description: Lets Sabha's agent hand coding tasks to Claude Code or Codex on this computer.
+    formats: [deb, rpm]
+    bindir: /usr/bin
+    recommends: [bubblewrap, socat]
+
+homebrew_casks:
+  - name: sabha
+    repository:
+      owner: sabha-co
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    skip_upload: '{{ if isEnvSet "HOMEBREW_TAP_TOKEN" }}false{{ else }}true{{ end }}'
+    homepage: https://sabha.co
+    description: Lets Sabha's agent hand coding tasks to Claude Code or Codex on this computer
+
+release:
+  github:
+    owner: sabha-co
+    name: sabha-cli
+  prerelease: auto
+
+changelog:
+  use: github
