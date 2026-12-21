@@ -35,14 +35,21 @@ current=$(sed -n 's/^var Version = "\(.*\)"$/\1/p' internal/version/version.go)
 make check
 
 if $dry_run; then
-	say "Would release sabha $version (now $current): commit \"Release $version\", tag v$version, push main and the tag."
+	if [ "$current" = "$version" ]; then
+		say "Would release sabha $version, the version the source already names: tag v$version, push main and the tag."
+	else
+		say "Would release sabha $version (now $current): commit \"Release $version\", tag v$version, push main and the tag."
+	fi
 	exit 0
 fi
 
-sed -i.bak "s/^var Version = \".*\"$/var Version = \"$version\"/" internal/version/version.go
-rm internal/version/version.go.bak
-git add internal/version/version.go
-git commit --quiet -m "Release $version"
+# The source may already name this version, as it does before the first release.
+if [ "$current" != "$version" ]; then
+	sed -i.bak "s/^var Version = \".*\"$/var Version = \"$version\"/" internal/version/version.go
+	rm internal/version/version.go.bak
+	git add internal/version/version.go
+	git commit --quiet -m "Release $version"
+fi
 git tag -a "v$version" -m "sabha $version"
 git push --quiet origin main "v$version"
 
