@@ -40,7 +40,7 @@ The server is `sabha-co/sabha-ai`, which stays private until it merges into the 
 |---|---|
 | Pairing endpoints (`POST`/`GET /devices/pairing`) | `app/controllers/devices/pairings_controller.rb` |
 | The socket and every frame it takes | `app/channels/device_channel.rb` |
-| Frames Sabha sends (`task`, `stop`, `resume`, `push`, `refused`) | `app/models/device/task.rb`, `app/models/device.rb` |
+| Frames Sabha sends (`task`, `stop`, `cancel`, `push`, `refused`) | `app/models/device/task.rb`, `app/models/device.rb` |
 | How a folder's origin is matched to a channel's repository | `app/models/channel/repository.rb` |
 | End reasons, length caps, host format | constants in those two models |
 | The design | `docs/plans/2026-12-22-070-feat-coding-apps-on-computers-plan.md` |

@@ -109,8 +109,6 @@ func (r *Runner) Handle(ctx context.Context, frame cable.Frame) {
 		r.spawn(func() { r.start(ctx, task) })
 	case "stop":
 		r.stop(ctx, task.TaskID)
-	case "resume":
-		r.resume(ctx, task.TaskID)
 	case "push":
 		r.spawn(func() { r.pushHeld(ctx, task.TaskID) })
 	case "cancel":
@@ -381,8 +379,8 @@ func (r *Runner) run(ctx context.Context, held *job, text string, fresh bool) {
 		held.record.State = stateCancelled
 		r.save(held.record)
 	case closing:
-		// The connector is shutting down: the task stays running here, and
-		// Sabha pauses it until it's resumed or stopped.
+		// The connector is shutting down: the task stays saved here, so if
+		// Sabha sends it again it carries on.
 	case result.Outcome == runtimes.Completed || result.Outcome == runtimes.Interrupted && stopping:
 		r.deliver(ctx, held, result.Summary)
 	case result.Outcome == runtimes.Interrupted:
@@ -578,7 +576,7 @@ func (r *Runner) reportEnd(ctx context.Context, record Record) {
 }
 
 // stop interrupts a running task, which then pushes what changed so far. A
-// task held from an earlier run, paused in Sabha, pushes what its clone has.
+// task held from an earlier run pushes what its clone has.
 func (r *Runner) stop(ctx context.Context, id int64) {
 	if held := r.held(id); held != nil {
 		held.mu.Lock()
@@ -609,39 +607,6 @@ func (r *Runner) stop(ctx context.Context, id int64) {
 		lock.Lock()
 		defer lock.Unlock()
 		r.deliver(ctx, held, "")
-	})
-}
-
-// resume carries on a task paused in Sabha: one still running here only needs
-// Sabha to hear from it; one from an earlier run continues its session.
-func (r *Runner) resume(ctx context.Context, id int64) {
-	if held := r.held(id); held != nil {
-		held.mu.Lock()
-		status := held.status
-		held.mu.Unlock()
-		if status == "" {
-			status = "Working"
-		}
-		r.send(ctx, "progress", map[string]any{"task_id": id, "status_line": status}, false)
-		return
-	}
-	r.spawn(func() {
-		held, ok := r.hold(id)
-		if !ok {
-			return
-		}
-		defer r.release(id)
-		record, ok := r.store.Load(id)
-		switch {
-		case !ok:
-			return
-		case record.finished():
-			r.reportEnd(ctx, record)
-			return
-		}
-		held.record = record
-		r.send(ctx, "progress", map[string]any{"task_id": id, "status_line": "Carrying on"}, false)
-		r.run(ctx, held, carryOn, false)
 	})
 }
 

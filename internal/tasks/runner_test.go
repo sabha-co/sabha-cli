@@ -418,7 +418,7 @@ func TestStopKeepsWhatChangedAndCancelPushesNothing(t *testing.T) {
 	}
 }
 
-func TestResumeAfterARestartCarriesOnTheStoredSessionInItsClone(t *testing.T) {
+func TestATaskSentAgainAfterARestartCarriesOnTheStoredSessionInItsClone(t *testing.T) {
 	for _, name := range runtimes.Names {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -432,11 +432,11 @@ func TestResumeAfterARestartCarriesOnTheStoredSessionInItsClone(t *testing.T) {
 
 			w.runner = w.newRunner()
 			t.Cleanup(w.runner.Close)
-			w.send("resume", map[string]any{"task_id": 1})
+			w.task(1, name, "sabha/1", "write before.txt 1\nwait")
 			w.next("finished")
 
 			if files := w.pushed("sabha/1"); files["before.txt"] != "1" {
-				t.Errorf("after resuming the origin has %v", files)
+				t.Errorf("after carrying on the origin has %v", files)
 			}
 			runs := w.runs(name)
 			if name == "claude" && !slices.Contains(toStrings(runs[len(runs)-1]["args"]), "--resume") {
