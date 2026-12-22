@@ -81,8 +81,6 @@ type Launch struct {
 
 // Session is a runtime working on a task.
 type Session interface {
-	// Steer sends the owner's follow-up into the running turn.
-	Steer(text string) error
 	// Interrupt stops the turn, keeping what changed so far.
 	Interrupt() error
 	// Kill ends the runtime and everything it started at once.

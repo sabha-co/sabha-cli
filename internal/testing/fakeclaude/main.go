@@ -33,14 +33,13 @@ func main() {
 	dir, _ := os.Getwd()
 	emit(map[string]any{"type": "system", "subtype": "init", "session_id": session})
 
-	steers := make(chan string, 8)
 	interrupted := make(chan struct{})
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGINT)
 	go func() { <-signals; close(interrupted) }()
 
 	script := fakeruntime.Script{
-		Dir: dir, Steers: steers, Interrupted: interrupted,
+		Dir: dir, Interrupted: interrupted,
 		Status: func(text string) {
 			emit(map[string]any{"type": "assistant", "message": map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}}})
 		},
@@ -62,7 +61,6 @@ func main() {
 			continue
 		}
 		if started {
-			steers <- message.Message.Content
 			continue
 		}
 		started = true

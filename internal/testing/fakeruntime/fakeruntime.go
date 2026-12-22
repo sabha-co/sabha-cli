@@ -6,7 +6,7 @@
 //	say <text>            reports a status line
 //	summary <text>        what the run ends with
 //	gitconfig             rewrites .git/config, as an escape from the sandbox would
-//	wait                  waits for a follow-up and runs it as a script, or for interruption
+//	wait                  waits to be interrupted
 //	signout               ends as signed out
 //
 // Any other line, such as the connector's own words, is ignored.
@@ -32,7 +32,6 @@ type Script struct {
 	Dir         string
 	Status      func(string)
 	Edited      func(path string)
-	Steers      <-chan string
 	Interrupted <-chan struct{}
 }
 
@@ -69,15 +68,9 @@ func (s Script) run(text string, outcome *Outcome) bool {
 			return false
 		case "wait":
 			s.Status("Waiting")
-			select {
-			case steer := <-s.Steers:
-				if !s.run(steer, outcome) {
-					return false
-				}
-			case <-s.Interrupted:
-				outcome.Interrupted = true
-				return false
-			}
+			<-s.Interrupted
+			outcome.Interrupted = true
+			return false
 		}
 	}
 	return true

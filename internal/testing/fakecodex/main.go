@@ -30,7 +30,6 @@ func main() {
 	notify := func(method string, params any) { emit(map[string]any{"method": method, "params": params}) }
 
 	dir, _ := os.Getwd()
-	steers := make(chan string, 8)
 	interrupted := make(chan struct{})
 	var once sync.Once
 	thread := "fake-thread-1"
@@ -58,7 +57,7 @@ func main() {
 			text := params["input"].([]any)[0].(map[string]any)["text"].(string)
 			go func() {
 				script := fakeruntime.Script{
-					Dir: dir, Steers: steers, Interrupted: interrupted,
+					Dir: dir, Interrupted: interrupted,
 					Status: func(text string) {
 						notify("item/completed", map[string]any{"item": map[string]any{"type": "agentMessage", "text": text}})
 					},
@@ -78,9 +77,6 @@ func main() {
 				}
 				notify("turn/completed", map[string]any{"threadId": thread, "turn": turn})
 			}()
-		case "turn/steer":
-			steers <- params["input"].([]any)[0].(map[string]any)["text"].(string)
-			reply(request.ID, map[string]any{})
 		case "turn/interrupt":
 			once.Do(func() { close(interrupted) })
 			reply(request.ID, map[string]any{})

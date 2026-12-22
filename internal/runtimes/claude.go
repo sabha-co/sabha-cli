@@ -14,9 +14,9 @@ import (
 	"time"
 )
 
-// claudeSession drives claude -p over stream-json: the prompt and each
-// follow-up go in as user messages, and the run's end is its result message,
-// since an interrupted run still exits 0.
+// claudeSession drives claude -p over stream-json: the prompt goes in as a
+// user message, and the run's end is its result message, since an
+// interrupted run still exits 0.
 type claudeSession struct {
 	process *process
 	clone   string
@@ -73,8 +73,6 @@ func (s *claudeSession) send(text string) error {
 	_, err = s.stdin.Write(append(line, '\n'))
 	return err
 }
-
-func (s *claudeSession) Steer(text string) error { return s.send(text) }
 
 func (s *claudeSession) Interrupt() error {
 	s.mu.Lock()

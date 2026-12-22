@@ -121,14 +121,6 @@ func (s *codexSession) begin(ctx context.Context, l Launch) error {
 	return nil
 }
 
-func (s *codexSession) Steer(text string) error {
-	s.mu.Lock()
-	thread, turn := s.thread, s.turn
-	s.mu.Unlock()
-	_, err := s.call(context.Background(), "turn/steer", map[string]any{"threadId": thread, "expectedTurnId": turn, "input": textInput(text)})
-	return err
-}
-
 func (s *codexSession) Interrupt() error {
 	s.mu.Lock()
 	thread, turn := s.thread, s.turn

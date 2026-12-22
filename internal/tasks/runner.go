@@ -62,7 +62,6 @@ type job struct {
 	mu        sync.Mutex
 	record    Record
 	session   runtimes.Session
-	steers    []string
 	stopping  bool
 	cancelled bool
 	closing   bool
@@ -95,7 +94,6 @@ type taskFrame struct {
 	Hosts        []string `json:"hosts"`
 	BaseBranch   string   `json:"base_branch"`
 	Branch       string   `json:"branch"`
-	Text         string   `json:"text"`
 }
 
 // Handle acts on one frame from Sabha. Long work runs on its own, so the
@@ -109,8 +107,6 @@ func (r *Runner) Handle(ctx context.Context, frame cable.Frame) {
 	switch frame.Type {
 	case "task":
 		r.spawn(func() { r.start(ctx, task) })
-	case "follow_up":
-		r.followUp(task.TaskID, task.Text)
 	case "stop":
 		r.stop(ctx, task.TaskID)
 	case "resume":
@@ -397,7 +393,7 @@ func (r *Runner) run(ctx context.Context, held *job, text string, fresh bool) {
 }
 
 // runRuntime runs the runtime on the clone until it ends, reporting its status
-// lines at most once each ProgressEvery and steering in follow-ups.
+// lines at most once each ProgressEvery.
 func (r *Runner) runRuntime(ctx context.Context, held *job, text string) (runtimes.Result, bool) {
 	taskDir, err := r.store.TaskDir(held.record.ID)
 	if err != nil {
@@ -439,12 +435,8 @@ func (r *Runner) runRuntime(ctx context.Context, held *job, text string) (runtim
 
 	held.mu.Lock()
 	held.session = session
-	steers, stopping, closing := held.steers, held.stopping, held.closing
-	held.steers = nil
+	stopping, closing := held.stopping, held.closing
 	held.mu.Unlock()
-	for _, steer := range steers {
-		session.Steer(steer) //nolint:errcheck,gosec // a run that has ended has nothing left to steer
-	}
 	switch {
 	case closing:
 		session.Kill()
@@ -582,24 +574,6 @@ func (r *Runner) reportEnd(ctx context.Context, record Record) {
 			branch = record.Pushed
 		}
 		r.send(ctx, "finished", map[string]any{"task_id": record.ID, "summary": record.Summary, "branch": branch, "held_files": held}, true)
-	}
-}
-
-func (r *Runner) followUp(id int64, text string) {
-	held := r.held(id)
-	if held == nil || strings.TrimSpace(text) == "" {
-		return
-	}
-	held.mu.Lock()
-	session := held.session
-	if session == nil {
-		held.steers = append(held.steers, text)
-	}
-	held.mu.Unlock()
-	if session != nil {
-		if err := session.Steer(text); err != nil {
-			r.options.Logger.Warn("steering the task", "task", id, "error", err)
-		}
 	}
 }
 

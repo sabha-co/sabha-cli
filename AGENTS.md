@@ -26,7 +26,7 @@ The connector runs other people's instructions on a member's own machine. These 
 1. **One secret, kept close.** The connector holds only its device credential (`sabha_device_…`). It lives in the system keyring, or in `credentials.json` at mode 0600 in the connector's config folder where there is no keyring. It travels only as an `Authorization: Bearer` header to the workspace it was paired with: never in a URL, a log line, an error message, a process argument or a child's environment.
 2. **The runtime never sees it.** Claude Code and Codex run with an environment built from an allowlist, in a fresh clone, with the connector's config folder denied to them. Nothing the connector holds is reachable from inside a task.
 3. **Sandboxed or not at all.** A runtime starts only under its sandbox, with the settings the spike proved (`spike/README.md`): `failIfUnavailable`, the network allowlist from the task frame, `.git` read-only. If the sandbox can't start, the task fails with `sandbox_unavailable`. There is no flag, environment variable or fallback that runs a task unsandboxed.
-4. **Nothing from Sabha or the runtime reaches a shell.** Every process starts through `exec.Command` with an argument list, never `sh -c`. Instructions, follow-ups and folder names go over stdin or into files, never into argv where they could be read as flags.
+4. **Nothing from Sabha or the runtime reaches a shell.** Every process starts through `exec.Command` with an argument list, never `sh -c`. Instructions and folder names go over stdin or into files, never into argv where they could be read as flags.
 5. **The connector commits and pushes, nothing else.** It pushes only the thread's `sabha/<id>` branch, or `sabha/<id>-<task id>` beside it when the thread's branch moved on the origin while the task ran, never `--force` and never another ref, after checking the clone's `.git/config` still names the origin it cloned. A change touching CI files (`.github/workflows`, `.gitlab-ci.yml` and the like) is held for the owner's Push.
 6. **Frames are data.** A task frame is checked before it is acted on: its folder must be one the member serves, its runtime one that's installed, its hosts valid host names. An unknown frame type is ignored. Text the connector reports back is capped before it is sent.
 7. **Plain transport only for development.** Credentials go over `wss://`/`https://`, except to loopback hosts for a dev Sabha.
@@ -40,7 +40,7 @@ The server is `sabha-co/sabha-ai`, which stays private until it merges into the 
 |---|---|
 | Pairing endpoints (`POST`/`GET /devices/pairing`) | `app/controllers/devices/pairings_controller.rb` |
 | The socket and every frame it takes | `app/channels/device_channel.rb` |
-| Frames Sabha sends (`task`, `stop`, `resume`, `follow_up`, `push`, `refused`) | `app/models/device/task.rb`, `app/models/device.rb` |
+| Frames Sabha sends (`task`, `stop`, `resume`, `push`, `refused`) | `app/models/device/task.rb`, `app/models/device.rb` |
 | How a folder's origin is matched to a channel's repository | `app/models/channel/repository.rb` |
 | End reasons, length caps, host format | constants in those two models |
 | The design | `docs/plans/2026-12-22-070-feat-coding-apps-on-computers-plan.md` |

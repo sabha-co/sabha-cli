@@ -296,11 +296,11 @@ func TestATaskWhoseThreadsBranchMovedWhileItRanPushesBesideIt(t *testing.T) {
 	ben.task(3, "claude", "sabha/1", "write ben.txt 3")
 	ben.next("started")
 	ben.next("finished")
-	ada.send("follow_up", map[string]any{"task_id": 2, "text": "write more.txt 4"})
+	ada.send("stop", map[string]any{"task_id": 2})
 	if finished := ada.next("finished"); finished["branch"] != "sabha/1-2" {
 		t.Errorf("finished = %v, want it beside the thread's branch", finished)
 	}
-	if files := ada.pushed("sabha/1-2"); files["first.txt"] != "1" || files["mine.txt"] != "2" || files["more.txt"] != "4" || files["ben.txt"] != "" {
+	if files := ada.pushed("sabha/1-2"); files["first.txt"] != "1" || files["mine.txt"] != "2" || files["ben.txt"] != "" {
 		t.Errorf("sabha/1-2 on the origin = %v", files)
 	}
 	if files := ada.pushed("sabha/1"); files["ben.txt"] != "3" || files["mine.txt"] != "" {
@@ -390,17 +390,8 @@ func TestOnlyTheThreadsOwnBranchInAServedFolderIsWorkedOn(t *testing.T) {
 	}
 }
 
-func TestFollowUpsSteerTheTaskAndStopKeepsWhatChanged(t *testing.T) {
+func TestStopKeepsWhatChangedAndCancelPushesNothing(t *testing.T) {
 	w := newWorld(t)
-	w.task(1, "claude", "sabha/1", "write first.txt 1\nwait")
-	w.next("started")
-	w.waiting()
-	w.send("follow_up", map[string]any{"task_id": 1, "text": "write second.txt 2"})
-	w.next("finished")
-	if files := w.pushed("sabha/1"); files["first.txt"] != "1" || files["second.txt"] != "2" {
-		t.Errorf("after a follow-up the origin has %v", files)
-	}
-
 	w.task(2, "codex", "sabha/2", "write kept.txt 3\nwait\nwrite never.txt 4")
 	w.next("started")
 	w.waiting()
