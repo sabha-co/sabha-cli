@@ -194,7 +194,7 @@ func TestUpPairsShowsTheCodeSavesTheCredentialAndGoesOnline(t *testing.T) {
 		t.Errorf("Sabha read %v", request)
 	}
 	waitFor(t, "the code", func() bool { return strings.Contains(h.stderr.String(), fakesabha.Code) })
-	if !strings.Contains(h.stderr.String(), "/users/me/connections/devices/approvals/new") {
+	if !strings.Contains(h.stderr.String(), "/users/me/computers/approval/new") {
 		t.Errorf("the approval link wasn't shown:\n%s", h.stderr)
 	}
 
@@ -407,7 +407,7 @@ func TestDisconnectForgetsTheWorkspaceAndItsService(t *testing.T) {
 	if code := h.run(t, "disconnect"); code != 0 {
 		t.Fatalf("exit = %d: %s", code, h.stdout)
 	}
-	if page := envelope(t, h.stdout.String())["data"].(map[string]any)["device_page"]; page != workspace.URL+"/users/me/connections/devices/7" {
+	if page := envelope(t, h.stdout.String())["data"].(map[string]any)["device_page"]; page != workspace.URL+"/users/me/computers/7" {
 		t.Errorf("device page = %v", page)
 	}
 	if _, err := credential.Open(h.env.ConfigDir).Load(workspace.URL); !errors.Is(err, credential.ErrNotFound) {

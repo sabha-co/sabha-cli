@@ -66,7 +66,7 @@ func (c *disconnectCommand) run(cmd *cobra.Command, args []string) error {
 		return unexpected(err)
 	}
 
-	page := fmt.Sprintf("%s/users/me/connections/devices/%d", workspace.URL, workspace.DeviceID)
+	page := fmt.Sprintf("%s/users/me/computers/%d", workspace.URL, workspace.DeviceID)
 	return c.env.ok(map[string]any{"workspace": workspace.URL, "device_page": page},
 		"Forgot "+workspace.URL,
 		"This computer has forgotten "+workspace.URL+".",

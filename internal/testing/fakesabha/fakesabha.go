@@ -218,7 +218,7 @@ func (s *Sabha) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{ // a test server
 			"code": Code, "poll_secret": "poll-secret", "expires_at": time.Now().Add(10 * time.Minute), "interval": 0,
-			"approval_url": s.Server.URL + "/users/me/connections/devices/approvals/new", "cable_url": "/cable",
+			"approval_url": s.Server.URL + "/users/me/computers/approval/new", "cable_url": "/cable",
 		})
 	case http.MethodGet:
 		switch {
