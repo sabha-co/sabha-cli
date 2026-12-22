@@ -166,7 +166,7 @@ func (c *doctorCommand) accepted(ctx context.Context, workspace config.Workspace
 
 	online := make(chan struct{}, 1)
 	socket := cable.New(cable.Options{
-		URL: workspace.CableURL, Credential: secret, Version: version.Version, Folders: workspace.Folders,
+		URL: workspace.CableURL, Credential: secret, Version: version.Version, Folders: c.env.reportFolders(ctx, workspace.Folders),
 		Runtimes:      func(context.Context) []runtimes.Reported { return reported },
 		Running:       func() []int64 { return nil },
 		OnFrame:       func(cable.Frame) {},

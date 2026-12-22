@@ -1,6 +1,6 @@
 # sabha-cli
 
-`sabha` is the connector that lets Sabha's agent hand coding tasks to a member's own Claude Code or Codex. `sabha up` pairs a machine with a Sabha workspace, holds one outbound WebSocket to it, and runs each task the member confirmed in a fresh clone, under the runtime's sandbox, then pushes a `sabha/<task id>` branch.
+`sabha` is the connector that runs a member's coding tasks on their own computer: when they mention Claude Code or Codex in a Sabha channel, the task runs with their own Claude Code or Codex. `sabha up` pairs a machine with a Sabha workspace, holds one outbound WebSocket to it, and runs each task in the thread's clone, under the runtime's sandbox, then pushes the thread's `sabha/<id>` branch.
 
 The rules below are the standard for this repository. They are not suggestions: a change that breaks one is wrong even if it works, and `make check` must pass before anything is committed.
 
@@ -27,7 +27,7 @@ The connector runs other people's instructions on a member's own machine. These 
 2. **The runtime never sees it.** Claude Code and Codex run with an environment built from an allowlist, in a fresh clone, with the connector's config folder denied to them. Nothing the connector holds is reachable from inside a task.
 3. **Sandboxed or not at all.** A runtime starts only under its sandbox, with the settings the spike proved (`spike/README.md`): `failIfUnavailable`, the network allowlist from the task frame, `.git` read-only. If the sandbox can't start, the task fails with `sandbox_unavailable`. There is no flag, environment variable or fallback that runs a task unsandboxed.
 4. **Nothing from Sabha or the runtime reaches a shell.** Every process starts through `exec.Command` with an argument list, never `sh -c`. Instructions, follow-ups and folder names go over stdin or into files, never into argv where they could be read as flags.
-5. **The connector commits and pushes, nothing else.** It pushes only the task's own `sabha/<id>` branch, never `--force` and never another ref, after checking the clone's `.git/config` still names the origin it cloned. A change touching CI files (`.github/workflows`, `.gitlab-ci.yml` and the like) is held for the owner's Push.
+5. **The connector commits and pushes, nothing else.** It pushes only the thread's `sabha/<id>` branch, or `sabha/<id>-<task id>` beside it when the thread's branch moved on the origin while the task ran, never `--force` and never another ref, after checking the clone's `.git/config` still names the origin it cloned. A change touching CI files (`.github/workflows`, `.gitlab-ci.yml` and the like) is held for the owner's Push.
 6. **Frames are data.** A task frame is checked before it is acted on: its folder must be one the member serves, its runtime one that's installed, its hosts valid host names. An unknown frame type is ignored. Text the connector reports back is capped before it is sent.
 7. **Plain transport only for development.** Credentials go over `wss://`/`https://`, except to loopback hosts for a dev Sabha.
 8. **A refused credential stops everything.** When Sabha refuses the credential the connector kills its running tasks without pushing, forgets the workspace, prints why, and exits with code 3. Under `--service` it exits 0 instead, since launchd and systemd restart only a failed exit. Sabha hangs up on a computer disconnected there without saying why, so a remote hang-up dials once more to hear the refusal; never treat it as a network blip to retry forever.
@@ -38,11 +38,12 @@ The server is `sabha-co/sabha-ai`, which stays private until it merges into the 
 
 | What | Where in sabha-ai |
 |---|---|
-| Pairing endpoints (`POST`/`GET /agent/devices/pairing`) | `app/controllers/agent/devices/pairings_controller.rb` |
-| The socket and every frame it takes | `app/channels/agent/device_channel.rb` |
-| Frames Sabha sends (`task`, `stop`, `resume`, `follow_up`, `push`, `refused`) | `app/models/agent/device/task.rb`, `app/models/agent/device.rb` |
+| Pairing endpoints (`POST`/`GET /devices/pairing`) | `app/controllers/devices/pairings_controller.rb` |
+| The socket and every frame it takes | `app/channels/device_channel.rb` |
+| Frames Sabha sends (`task`, `stop`, `resume`, `follow_up`, `push`, `refused`) | `app/models/device/task.rb`, `app/models/device.rb` |
+| How a folder's origin is matched to a channel's repository | `app/models/channel/repository.rb` |
 | End reasons, length caps, host format | constants in those two models |
-| The design | `docs/plans/2026-12-20-069-feat-devices-plan.md` |
+| The design | `docs/plans/2026-12-22-070-feat-coding-apps-on-computers-plan.md` |
 
 A frame is a contract between two repositories. Changing its name or shape means changing both sides and both sides' tests together; never add a field here that Sabha doesn't read, or rely on one it doesn't send.
 
@@ -53,6 +54,8 @@ cmd/sabha/           main: builds the root command and exits with the error's co
 internal/commands/   one file per command (up, status, doctor, service, upgrade, disconnect)
 internal/config/     the config file: paired workspaces and the folders each serves
 internal/pairing/    the pairing request and poll
+internal/folders/    the repositories a computer offers, and each one's origin
+internal/gitcmd/     running git with hooks, fsmonitor and the ext transport off
 internal/credential/ keyring with file fallback, install id
 internal/cable/      the Action Cable connection to the workspace
 internal/runtimes/   finding claude and codex; running one sandboxed (its settings, stream-json or app-server)
@@ -74,7 +77,7 @@ This CLI follows the 37signals CLI rubric (`docs/basecamp-cli/RUBRIC.md`) under 
 - **Output** goes through `github.com/basecamp/cli/output`: the JSON envelope when stdout isn't a terminal or `--json` is given, styled lines on a terminal. No command prints to stdout by any other path. Logs and progress go to stderr.
 - **Errors** are `*output.Error` with a code, a message a member can act on, and a hint naming the command to run. Exit codes are the rubric's eight (0 OK, 1 usage, 2 not found, 3 auth, 4 forbidden, 5 rate limit, 6 network, 7 API, 8 ambiguous); don't invent others.
 - **Credentials** use `github.com/basecamp/cli/credstore` with `SABHA_NO_KEYRING` to force the file.
-- **The socket** uses `github.com/basecamp/actioncable-client/go/v2`: `WithHeaderFunc` for the bearer, `WithStopOnError` for a refused credential. Don't hand-roll WebSocket code. Test it against `internal/testing/fakesabha`, which must keep behaving as `Agent::DeviceChannel` and AnyCable do; when a live run against Sabha disagrees with the fake, fix the fake first.
+- **The socket** uses `github.com/basecamp/actioncable-client/go/v2`: `WithHeaderFunc` for the bearer, `WithStopOnError` for a refused credential. Don't hand-roll WebSocket code. Test it against `internal/testing/fakesabha`, which must keep behaving as `DeviceChannel` and AnyCable do; when a live run against Sabha disagrees with the fake, fix the fake first.
 - **Text input** follows `docs/basecamp-cli/INPUT-CONVENTIONS.md` if a command ever takes any.
 - **Config** lives under `$XDG_CONFIG_HOME/sabha` (`~/.config/sabha`); logs and clones under the connector's data folder. Never write into the member's repository except the clone a task runs in.
 

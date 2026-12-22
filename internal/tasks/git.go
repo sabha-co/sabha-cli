@@ -5,59 +5,22 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/sabha-co/sabha-cli/internal/gitcmd"
 )
 
 // BranchFormat is the only shape of branch the connector pushes: Sabha names
-// each thread's branch sabha/<first task id>, never a branch people share.
-var BranchFormat = regexp.MustCompile(`^sabha/[0-9]{1,18}$`)
+// each thread's branch sabha/<first task id>, never a branch people share, and
+// a task whose thread's branch moved while it ran goes beside it as
+// sabha/<first task id>-<task id>.
+var BranchFormat = regexp.MustCompile(`^sabha/[0-9]{1,18}(-[0-9]{1,18})?$`)
 
-// gitSettings turn off everything a repository could use to run a command of
-// its choosing while the connector works in it.
-var gitSettings = []string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never"}
-
-// gitRedirects are variables that would point git at another repository.
-var gitRedirects = []string{"GIT_DIR=", "GIT_WORK_TREE=", "GIT_INDEX_FILE=", "GIT_OBJECT_DIRECTORY=", "GIT_ALTERNATE_OBJECT_DIRECTORIES=",
-	"GIT_NAMESPACE=", "GIT_COMMON_DIR=", "GIT_PREFIX=", "GIT_CONFIG_PARAMETERS=", "GIT_CONFIG_COUNT="}
-
-// git runs git in dir with hooks, fsmonitor and the ext transport off. The
-// member's own git config still applies: it names them as author and holds
-// their credential helper, and no task can write it.
 func git(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append(append([]string{}, gitSettings...), args...)...) //nolint:gosec // git with an argument list
-	cmd.Dir = dir
-	cmd.Env = gitEnv()
-	var output bytes.Buffer
-	cmd.Stdout = &output
-	cmd.Stderr = &output
-	err := cmd.Run()
-	text := strings.TrimSpace(output.String())
-	if err != nil {
-		return text, fmt.Errorf("git %s: %w: %s", args[0], err, firstLine(text))
-	}
-	return text, nil
-}
-
-func gitEnv() []string {
-	env := []string{"GIT_TERMINAL_PROMPT=0"}
-	for _, variable := range os.Environ() {
-		redirect := false
-		for _, prefix := range gitRedirects {
-			if strings.HasPrefix(variable, prefix) || strings.HasPrefix(variable, "GIT_CONFIG_KEY_") || strings.HasPrefix(variable, "GIT_CONFIG_VALUE_") {
-				redirect = true
-				break
-			}
-		}
-		if !redirect {
-			env = append(env, variable)
-		}
-	}
-	return env
+	return gitcmd.Run(ctx, dir, args...)
 }
 
 // originOf is the folder's origin, without any credentials written into it.
@@ -67,21 +30,6 @@ func originOf(ctx context.Context, folder string) string {
 		return ""
 	}
 	return origin
-}
-
-// withoutCredentials drops the user and password from an https or ssh URL
-// before it's reported; scp-style addresses (git@host:path) carry none.
-func withoutCredentials(origin string) string {
-	parsed, err := url.Parse(origin)
-	if err != nil || parsed.Scheme == "" || parsed.User == nil {
-		return origin
-	}
-	if parsed.Scheme == "ssh" {
-		parsed.User = url.User(parsed.User.Username())
-	} else {
-		parsed.User = nil
-	}
-	return parsed.String()
 }
 
 // defaultBranch is the origin's default branch: what the folder last heard,
@@ -118,45 +66,88 @@ func validBranchName(ctx context.Context, name string) bool {
 }
 
 // prepareClone makes the thread's clone, or finds the one an earlier task in
-// the thread left: a fresh copy of the folder, its origin the folder's origin,
-// on the thread's branch from the origin's default branch, or from the branch
-// itself if an earlier task already pushed it.
-func prepareClone(ctx context.Context, dir string, record Record) error {
+// the thread left, and returns the commit the task starts from. A new clone
+// is a fresh copy of the folder, its origin the folder's origin. A new task
+// starts from the thread's branch as the origin has it now, since a
+// teammate's task may have pushed to it from their own computer, or from the
+// origin's default branch before anything is pushed; what an earlier task
+// left in the clone and didn't push is dropped. A task carried on keeps its
+// clone as it left it.
+func prepareClone(ctx context.Context, dir string, record Record, fresh bool) (string, error) {
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-		return configIntact(dir)
+		if err := configIntact(dir); err != nil {
+			return "", err
+		}
+		if !fresh {
+			return record.Start, nil
+		}
+		start, err := startingPoint(ctx, dir, record)
+		if err != nil {
+			return "", err
+		}
+		return checkout(ctx, dir, record.Branch, start)
 	}
 
 	building := dir + ".new"
 	os.RemoveAll(building) //nolint:errcheck,gosec // a leftover from an interrupted clone
 	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
-		return err
+		return "", err
 	}
 	if _, err := git(ctx, filepath.Dir(dir), "clone", "--quiet", "--no-checkout", record.Folder, building); err != nil {
-		return err
+		return "", err
 	}
 	if _, err := git(ctx, building, "remote", "set-url", "origin", record.Origin); err != nil {
-		return err
+		return "", err
 	}
-
-	start := ""
-	if _, err := git(ctx, building, "fetch", "--quiet", "origin", "+refs/heads/"+record.Branch+":refs/remotes/origin/"+record.Branch); err == nil {
-		start = "refs/remotes/origin/" + record.Branch
-	} else if _, err := git(ctx, building, "fetch", "--quiet", "origin", "+refs/heads/"+record.Base+":refs/remotes/origin/"+record.Base); err == nil {
-		start = "refs/remotes/origin/" + record.Base
-	} else if _, err := git(ctx, building, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+record.Base); err == nil {
-		// Offline: the folder's own copy of the base, as cloned.
-		start = "refs/remotes/origin/" + record.Base
-	} else {
-		return fmt.Errorf("couldn't find %s on the origin or in %s", record.Base, record.Folder)
+	start, err := startingPoint(ctx, building, record)
+	if err != nil {
+		return "", err
 	}
 	if _, err := git(ctx, building, "checkout", "--quiet", "--no-track", "-b", record.Branch, start); err != nil {
-		return err
+		return "", err
 	}
 
 	if err := os.Rename(building, dir); err != nil {
-		return err
+		return "", err
 	}
-	return remember(dir)
+	if err := remember(dir); err != nil {
+		return "", err
+	}
+	return git(ctx, dir, "rev-parse", "HEAD")
+}
+
+// startingPoint is where the thread's next task begins: its branch on the
+// origin, else the copy of it the clone already holds, as when the origin
+// deleted it once merged, else the base on the origin, else, offline, the
+// folder's own copy of the base, as cloned.
+func startingPoint(ctx context.Context, dir string, record Record) (string, error) {
+	branch, base := "refs/remotes/origin/"+record.Branch, "refs/remotes/origin/"+record.Base
+	if _, err := git(ctx, dir, "fetch", "--quiet", "origin", "+refs/heads/"+record.Branch+":"+branch); err == nil {
+		return branch, nil
+	}
+	if _, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", branch); err == nil {
+		return branch, nil
+	}
+	if _, err := git(ctx, dir, "fetch", "--quiet", "origin", "+refs/heads/"+record.Base+":"+base); err == nil {
+		return base, nil
+	}
+	if _, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", base); err == nil {
+		return base, nil
+	}
+	return "", fmt.Errorf("couldn't find %s on the origin or in %s", record.Base, record.Folder)
+}
+
+// checkout puts the clone on branch at start, dropping every change and new
+// file not committed there, and returns the commit it's at. Ignored files,
+// such as installed dependencies, stay for the next task.
+func checkout(ctx context.Context, dir, branch, start string) (string, error) {
+	if _, err := git(ctx, dir, "checkout", "--quiet", "--force", "--no-track", "-B", branch, start); err != nil {
+		return "", err
+	}
+	if _, err := git(ctx, dir, "clean", "--quiet", "-ffd"); err != nil {
+		return "", err
+	}
+	return git(ctx, dir, "rev-parse", "HEAD")
 }
 
 // expectedConfig is where the clone's .git/config is kept as the connector

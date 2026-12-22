@@ -17,7 +17,14 @@ scripts/release.sh 0.2.0             # sets internal/version, commits, tags v0.2
 
 The script refuses to run off main, with uncommitted changes, behind `origin/main`, or for a version that's already tagged. A version like `0.2.0-rc.1` publishes as a prerelease, which `sabha upgrade` and `install.sh` skip because GitHub's "latest" never points at a prerelease.
 
-Sabha refuses a connector older than its `Agent::Device::MINIMUM_CONNECTOR_VERSION`. When a Sabha change needs a newer connector, release the connector first and raise the minimum after.
+Sabha refuses a connector older than its `Device::MINIMUM_CONNECTOR_VERSION`. When a Sabha change needs a newer connector, release the connector first and raise the minimum after.
+
+0.2.0 is the exception: it speaks to `DeviceChannel` and pairs at `/devices/pairing`, and reports each folder with its origin, so it works only with a Sabha that has coding apps, and that Sabha needs it. Release 0.2.0 when that Sabha ships, with its minimum at 0.2.0. Its notes:
+
+- Tasks come from Claude Code or Codex mentioned in a channel, rather than from Sabha's agent.
+- `sabha up` in a folder of repositories offers each one directly inside it; `--folder` adds others.
+- Each folder is reported with its origin, without any sign-in, and with an SSH host alias replaced by the host it names.
+- A task in a thread whose branch a teammate's task moved meanwhile pushes to `sabha/<id>-<task id>` instead; each task starts from the thread's branch as the origin has it.
 
 ## Secrets the workflow needs
 

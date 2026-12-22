@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sabha-co/sabha-cli/internal/cable"
+	"github.com/sabha-co/sabha-cli/internal/folders"
 	"github.com/sabha-co/sabha-cli/internal/runtimes"
 )
 
@@ -236,20 +237,20 @@ func (r *Runner) start(ctx context.Context, task taskFrame) {
 			return
 		}
 		held.record = record
-		r.run(ctx, held, carryOn)
+		r.run(ctx, held, carryOn, false)
 		return
 	}
 
 	record, reason, detail := r.accept(ctx, task)
 	held.record = record
 	r.send(ctx, "started", map[string]any{"task_id": record.ID, "branch": record.Branch, "base_branch": record.Base,
-		"origin_url": withoutCredentials(record.Origin)}, true)
+		"origin_url": folders.WithoutSignIn(record.Origin)}, true)
 	if reason != "" {
 		r.fail(ctx, held, reason, detail)
 		return
 	}
 	r.save(held.record)
-	r.run(ctx, held, prompt(task.Instructions))
+	r.run(ctx, held, prompt(task.Instructions), true)
 }
 
 // accept checks a task before it runs: a runtime and folder this computer
@@ -349,14 +350,16 @@ func prompt(instructions string) string {
 const carryOn = "Carry on with the task from where you stopped, then end with a short summary of what you changed."
 
 // run works the task through its runtime, then commits and pushes, or holds
-// the push, or reports why it failed.
-func (r *Runner) run(ctx context.Context, held *job, text string) {
+// the push, or reports why it failed. A fresh task starts its clone over from
+// the thread's branch; one carried on keeps what it had done.
+func (r *Runner) run(ctx context.Context, held *job, text string, fresh bool) {
 	lock := r.cloneLock(held.record.Branch)
 	lock.Lock()
 	defer lock.Unlock()
 
 	dir := filepath.Join(r.options.Dir, "clones", strings.ReplaceAll(held.record.Branch, "/", "-"))
-	if err := prepareClone(ctx, dir, held.record); err != nil {
+	start, err := prepareClone(ctx, dir, held.record, fresh)
+	if err != nil {
 		r.options.Logger.Warn("preparing the task's clone", "task", held.record.ID, "error", err)
 		r.fail(ctx, held, runtimes.ReasonFailed, "")
 		return
@@ -366,7 +369,7 @@ func (r *Runner) run(ctx context.Context, held *job, text string) {
 		r.fail(ctx, held, runtimes.ReasonFailed, "")
 		return
 	}
-	held.record.Clone = clone
+	held.record.Clone, held.record.Start = clone, start
 	r.save(held.record)
 
 	result, ok := r.runRuntime(ctx, held, text)
@@ -509,11 +512,12 @@ func (r *Runner) deliver(ctx context.Context, held *job, summary string) {
 		r.reportEnd(ctx, record)
 		return
 	}
-	if err := push(ctx, dir, record); err != nil {
+	pushed, err := push(ctx, dir, record)
+	if err != nil {
 		r.refuse(ctx, held, err)
 		return
 	}
-	record.State, record.HeldFiles = stateDone, nil
+	record.State, record.HeldFiles, record.Pushed = stateDone, nil, pushed
 	held.record = record
 	r.save(record)
 	r.reportEnd(ctx, record)
@@ -538,11 +542,12 @@ func (r *Runner) pushHeld(ctx context.Context, id int64) {
 	lock := r.cloneLock(record.Branch)
 	lock.Lock()
 	defer lock.Unlock()
-	if err := push(ctx, record.Clone, record); err != nil {
+	pushed, err := push(ctx, record.Clone, record)
+	if err != nil {
 		r.refuse(ctx, held, err)
 		return
 	}
-	record.State, record.HeldFiles = stateDone, nil
+	record.State, record.HeldFiles, record.Pushed = stateDone, nil, pushed
 	held.record = record
 	r.save(record)
 	r.reportEnd(ctx, record)
@@ -572,7 +577,11 @@ func (r *Runner) reportEnd(ctx context.Context, record Record) {
 		if held == nil {
 			held = []string{}
 		}
-		r.send(ctx, "finished", map[string]any{"task_id": record.ID, "summary": record.Summary, "branch": record.Branch, "held_files": held}, true)
+		branch := record.Branch
+		if record.Pushed != "" {
+			branch = record.Pushed
+		}
+		r.send(ctx, "finished", map[string]any{"task_id": record.ID, "summary": record.Summary, "branch": branch, "held_files": held}, true)
 	}
 }
 
@@ -658,7 +667,7 @@ func (r *Runner) resume(ctx context.Context, id int64) {
 		}
 		held.record = record
 		r.send(ctx, "progress", map[string]any{"task_id": id, "status_line": "Carrying on"}, false)
-		r.run(ctx, held, carryOn)
+		r.run(ctx, held, carryOn, false)
 	})
 }
 

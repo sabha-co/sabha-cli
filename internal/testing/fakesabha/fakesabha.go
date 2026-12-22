@@ -1,8 +1,8 @@
 // Package fakesabha plays the Sabha side of pairing and the device socket for
 // tests: an httptest server for the pairing endpoints and an in-memory Action
-// Cable transport that speaks for Agent::DeviceChannel. It follows
-// app/controllers/agent/devices/pairings_controller.rb and
-// app/channels/agent/device_channel.rb in sabha-ai.
+// Cable transport that speaks for DeviceChannel. It follows
+// app/controllers/devices/pairings_controller.rb and
+// app/channels/device_channel.rb in sabha-ai.
 package fakesabha
 
 import (
@@ -17,6 +17,8 @@ import (
 	"time"
 
 	actioncable "github.com/basecamp/actioncable-client/go/v2"
+
+	"github.com/sabha-co/sabha-cli/internal/version"
 )
 
 const (
@@ -25,7 +27,7 @@ const (
 	// Code is the code every pairing shows.
 	Code = "ABCD-EFGH"
 	// Channel is the channel the connector subscribes to.
-	Channel = "Agent::DeviceChannel"
+	Channel = "DeviceChannel"
 
 	wait = 5 * time.Second
 )
@@ -41,6 +43,9 @@ type Sabha struct {
 	Server *httptest.Server
 	// MinimumVersion is the oldest connector the channel takes.
 	MinimumVersion string
+	// NoCodingApps plays a workspace where no admin has added Claude Code or
+	// Codex, which takes no computers.
+	NoCodingApps bool
 	// Subprotocols are the ones the socket speaks, in its own preference, as
 	// anycable-go lists them: the plain protocol first, then its extended one.
 	Subprotocols []string
@@ -62,7 +67,7 @@ func New(t testing.TB) *Sabha {
 	t.Helper()
 
 	sabha := &Sabha{
-		MinimumVersion: "0.1.0",
+		MinimumVersion: "0.2.0",
 		Subprotocols:   []string{actioncable.SubprotocolV1JSON, "actioncable-v1-ext-json"},
 		refused:        map[string]bool{},
 		subscribed:     make(chan map[string]any, 16),
@@ -91,7 +96,7 @@ func (s *Sabha) Approve() { s.mu.Lock(); s.approved = true; s.mu.Unlock() }
 func (s *Sabha) Expire() { s.mu.Lock(); s.expired = true; s.mu.Unlock() }
 
 // Revoke plays the member disconnecting the computer in Sabha, as
-// Agent::Device#disconnect! does: the credential no longer gets in, and its
+// Device#disconnect! does: the credential no longer gets in, and its
 // sockets are closed remotely, told not to reconnect, without saying why.
 func (s *Sabha) Revoke() {
 	s.mu.Lock()
@@ -187,7 +192,7 @@ func (s *Sabha) Send(t testing.TB, frame map[string]any) {
 }
 
 func (s *Sabha) serveHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/agent/devices/pairing" {
+	if r.URL.Path != "/devices/pairing" {
 		http.NotFound(w, r)
 		return
 	}
@@ -195,6 +200,12 @@ func (s *Sabha) serveHTTP(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if s.NoCodingApps {
+		w.WriteHeader(http.StatusNotFound)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": "Ask an admin to add Claude Code or Codex in Settings → Apps first."}) // a test server
+		return
+	}
 
 	switch r.Method {
 	case http.MethodPost:
@@ -343,8 +354,8 @@ func (c *conn) subscribe(identifier string) {
 		return
 	}
 
-	version, _ := params["version"].(string)
-	if version < c.sabha.MinimumVersion {
+	connector, _ := params["version"].(string)
+	if order, ok := version.Compare(connector, c.sabha.MinimumVersion); !ok || order < 0 {
 		c.send(map[string]any{"identifier": identifier, "message": map[string]any{
 			"type": "refused", "reason": "outdated", "minimum_version": c.sabha.MinimumVersion,
 			"message": "This Sabha needs sabha " + c.sabha.MinimumVersion + " or newer. Run sabha upgrade, then sabha up.",

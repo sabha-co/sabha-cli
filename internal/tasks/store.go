@@ -34,6 +34,11 @@ type Record struct {
 	HeldFiles []string `json:"held_files,omitempty"`
 	Reason    string   `json:"reason,omitempty"`
 	Detail    string   `json:"detail,omitempty"`
+
+	// Start is the commit the task began from in its clone.
+	Start string `json:"start_commit,omitempty"`
+	// Pushed is the branch the task's commits went to, when not its thread's.
+	Pushed string `json:"pushed_branch,omitempty"`
 }
 
 // finished reports whether the task reached an end Sabha has been told of.

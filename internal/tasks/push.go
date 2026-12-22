@@ -108,31 +108,71 @@ func heldFiles(changed []string) []string {
 	return held
 }
 
-// push sends the thread's branch to the origin: only that branch, never by
-// force, after checking the clone's settings are still the connector's own.
-func push(ctx context.Context, dir string, record Record) error {
+// push sends the task's commits to the origin and returns the branch they
+// went to: the thread's branch, or, when that moved on the origin since the
+// task started, as when a teammate's task pushed to it from their computer, a
+// branch of the task's own beside it, so nobody's work is overwritten. Only
+// those branches, never by force, after checking the clone's settings are
+// still the connector's own.
+func push(ctx context.Context, dir string, record Record) (string, error) {
 	if !BranchFormat.MatchString(record.Branch) {
-		return fmt.Errorf("refusing to push %q", record.Branch)
+		return "", fmt.Errorf("refusing to push %q", record.Branch)
 	}
 	if err := configIntact(dir); err != nil {
-		return err
+		return "", err
 	}
 	if err := onBranch(ctx, dir, record.Branch); err != nil {
-		return err
+		return "", err
+	}
+	if moved(ctx, dir, record) {
+		return pushAside(ctx, dir, record)
 	}
 	if since, err := pushedFrom(ctx, dir, record); err == nil {
 		if count, err := git(ctx, dir, "rev-list", "--count", since+"..HEAD"); err == nil && count == "0" {
-			return nil
+			return record.Branch, nil
 		}
 	}
-	_, err := git(ctx, dir, "push", "--quiet", "--no-verify", "origin", "HEAD:refs/heads/"+record.Branch)
-	if err != nil {
-		return err
+	if _, err := git(ctx, dir, "push", "--quiet", "--no-verify", "origin", "HEAD:refs/heads/"+record.Branch); err != nil {
+		return "", err
 	}
 	// The remote-tracking ref marks what's pushed, so a later task holds only
 	// for CI files it changes itself.
-	_, err = git(ctx, dir, "update-ref", "refs/remotes/origin/"+record.Branch, "HEAD")
-	return err
+	_, err := git(ctx, dir, "update-ref", "refs/remotes/origin/"+record.Branch, "HEAD")
+	return record.Branch, err
+}
+
+// moved reports whether the thread's branch on the origin is somewhere other
+// than where the task started or what it would push. A branch the origin
+// doesn't have, or one it can't be asked about, hasn't moved: a push there
+// creates it, or fails without overwriting anything.
+func moved(ctx context.Context, dir string, record Record) bool {
+	tracking := "refs/remotes/origin/" + record.Branch
+	if _, err := git(ctx, dir, "fetch", "--quiet", "origin", "+refs/heads/"+record.Branch+":"+tracking); err != nil {
+		return false
+	}
+	tip, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", tracking)
+	if err != nil {
+		return true
+	}
+	head, err := git(ctx, dir, "rev-parse", "HEAD")
+	return err != nil || (tip != record.Start && tip != head)
+}
+
+// pushAside pushes the task's commits to sabha/<id>-<task id>, then puts the
+// clone back on the thread's branch as the origin has it, for the thread's
+// next task here.
+func pushAside(ctx context.Context, dir string, record Record) (string, error) {
+	aside := fmt.Sprintf("%s-%d", record.Branch, record.ID)
+	if !BranchFormat.MatchString(aside) {
+		return "", fmt.Errorf("refusing to push %q", aside)
+	}
+	if _, err := git(ctx, dir, "push", "--quiet", "--no-verify", "origin", "HEAD:refs/heads/"+aside); err != nil {
+		return "", err
+	}
+	if _, err := checkout(ctx, dir, record.Branch, "refs/remotes/origin/"+record.Branch); err != nil {
+		return "", err
+	}
+	return aside, nil
 }
 
 func onBranch(ctx context.Context, dir, branch string) error {

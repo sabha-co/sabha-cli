@@ -3,11 +3,13 @@ package pairing
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/basecamp/cli/output"
 
+	"github.com/sabha-co/sabha-cli/internal/folders"
 	"github.com/sabha-co/sabha-cli/internal/runtimes"
 	"github.com/sabha-co/sabha-cli/internal/testing/fakesabha"
 )
@@ -18,7 +20,7 @@ func TestPairingReportsTheComputerPollsAndCollectsTheCredentialOnceApproved(t *t
 	client.MinInterval = 10 * time.Millisecond
 
 	opened, err := client.Open(context.Background(), Request{
-		Name: "Ada's MacBook", Folders: []string{"~/code/app"}, InstallID: "0123",
+		Name: "Ada's MacBook", Folders: []folders.Folder{{Path: "~/code/app", Origin: "git@github.com:acme/app.git"}}, InstallID: "0123",
 		Runtimes: []runtimes.Reported{{Name: "claude", Version: "2.1.353", SignedIn: true}},
 	})
 	if err != nil {
@@ -34,6 +36,9 @@ func TestPairingReportsTheComputerPollsAndCollectsTheCredentialOnceApproved(t *t
 	}
 	if runtime := request["runtimes"].([]any)[0].(map[string]any); runtime["signed_in"] != true {
 		t.Errorf("Sabha read runtimes %v", request["runtimes"])
+	}
+	if folder := request["folders"].([]any)[0].(map[string]any); folder["path"] != "~/code/app" || folder["origin"] != "git@github.com:acme/app.git" {
+		t.Errorf("Sabha read folders %v", request["folders"])
 	}
 
 	go func() { time.Sleep(50 * time.Millisecond); sabha.Approve() }()
@@ -68,14 +73,19 @@ func TestAnExpiredPairingEndsWithAMessage(t *testing.T) {
 	}
 }
 
-func TestPairingWhereThereIsNoAgentSaysSo(t *testing.T) {
+func TestPairingWhereNoComputersAreTakenSaysWhy(t *testing.T) {
 	sabha := fakesabha.New(t)
-	client := New(sabha.URL() + "/elsewhere")
 
-	_, err := client.Open(context.Background(), Request{Name: "Ada's MacBook"})
+	_, err := New(sabha.URL()+"/elsewhere").Open(context.Background(), Request{Name: "Ada's MacBook"})
 	var refused *output.Error
-	if !errors.As(err, &refused) || refused.Code != output.CodeNotFound {
-		t.Fatalf("Open = %v, want not found", err)
+	if !errors.As(err, &refused) || refused.Code != output.CodeNotFound || !strings.Contains(refused.Hint, "Check the address") {
+		t.Fatalf("Open at the wrong address = %v, want not found", err)
+	}
+
+	sabha.NoCodingApps = true
+	_, err = New(sabha.URL()).Open(context.Background(), Request{Name: "Ada's MacBook"})
+	if !errors.As(err, &refused) || refused.Code != output.CodeNotFound || refused.Hint != "Ask an admin to add Claude Code or Codex in Settings → Apps first." {
+		t.Fatalf("Open where no coding app is added = %v, want Sabha's reason", err)
 	}
 }
 

@@ -1,6 +1,6 @@
 # sabha
 
-`sabha` connects your computer to your Sabha workspace, so its agent can hand coding tasks to your own Claude Code or Codex. Each task runs in a fresh copy of the repository, inside a sandbox that reaches only the sites you allow. It pushes a new `sabha/<id>` branch, never your main one, and you confirm each task in Sabha before it starts.
+`sabha` connects your computer to your Sabha workspace, so that when you mention Claude Code or Codex in a channel, the task runs here with your own Claude Code or Codex. Each task runs in its own copy of the repository, inside a sandbox that reaches only the sites you allow. It pushes the thread's `sabha/<id>` branch, never your main one.
 
 ## Install
 
@@ -14,15 +14,16 @@ You need Claude Code or Codex installed and signed in. On Linux tasks also need 
 
 ## Connect a computer
 
-Inside a repository you want tasks to work on:
+Inside a repository you want tasks to work on, or a folder of them:
 
 ```sh
 sabha up https://your-workspace.example.com
 ```
 
-It prints a code and a link. Open the link while you're signed in to Sabha, check that the code matches, pick the folders the agent may use, and approve. `sabha up` then stays online until you stop it.
+It offers the repository it runs in, or each repository directly inside the folder. It prints a code and a link. Open the link while you're signed in to Sabha, check that the code matches, pick the folders tasks may use and the coding apps that may use this computer, and approve. `sabha up` then stays online until you stop it.
 
-- `--folder <path>` offers more repositories; repeat it for each one. After pairing, `sabha up --folder …` changes what the computer offers. Sabha still waits for you to tick a new folder on the computer's page.
+- `--folder <path>` offers another repository; repeat it for each one. After pairing, `sabha up --folder …` changes what the computer offers. Sabha still waits for you to tick a new folder on the computer's page.
+- If a teammate's task pushed to the thread's branch while yours ran, yours goes to `sabha/<id>-<task id>` beside it instead, and the next task in the thread starts from the thread's branch.
 - `--name` sets the name Sabha shows, instead of the computer's own.
 
 To keep it running in the background, and after a restart:

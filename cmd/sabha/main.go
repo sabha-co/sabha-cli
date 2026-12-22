@@ -1,5 +1,5 @@
-// Command sabha connects this computer to a Sabha workspace, so its agent can
-// hand coding tasks to the member's own Claude Code or Codex.
+// Command sabha connects this computer to a Sabha workspace, so the tasks a
+// member asks Claude Code or Codex for there run with their own on it.
 package main
 
 import (

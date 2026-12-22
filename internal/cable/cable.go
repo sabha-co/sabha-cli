@@ -16,11 +16,12 @@ import (
 
 	actioncable "github.com/basecamp/actioncable-client/go/v2"
 
+	"github.com/sabha-co/sabha-cli/internal/folders"
 	"github.com/sabha-co/sabha-cli/internal/runtimes"
 )
 
 // Channel is the Rails channel a device subscribes to.
-const Channel = "Agent::DeviceChannel"
+const Channel = "DeviceChannel"
 
 // DefaultHeartbeat is how often the connector tells Sabha it's still here, so
 // a task stays running through a long silent build.
@@ -51,7 +52,7 @@ type Options struct {
 	Credential string
 	Version    string
 	// Folders are the repositories this computer serves, reported on subscribe.
-	Folders []string
+	Folders []folders.Folder
 	// Runtimes is asked on subscribe and with every heartbeat.
 	Runtimes func(context.Context) []runtimes.Reported
 	// Running names the tasks this computer is still running, told to Sabha

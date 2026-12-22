@@ -54,7 +54,7 @@ nfpms:
     homepage: https://sabha.co
     maintainer: Sabha
     license: MIT
-    description: Lets Sabha's agent hand coding tasks to Claude Code or Codex on this computer.
+    description: Runs the tasks you ask Claude Code or Codex for in Sabha on this computer.
     formats: [deb, rpm]
     bindir: /usr/bin
     recommends: [bubblewrap, socat]
@@ -67,7 +67,7 @@ homebrew_casks:
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
     skip_upload: '{{ if isEnvSet "HOMEBREW_TAP_TOKEN" }}false{{ else }}true{{ end }}'
     homepage: https://sabha.co
-    description: Lets Sabha's agent hand coding tasks to Claude Code or Codex on this computer
+    description: Runs the tasks you ask Claude Code or Codex for in Sabha on this computer
 
 release:
   github:

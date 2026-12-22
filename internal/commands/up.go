@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"github.com/sabha-co/sabha-cli/internal/cable"
 	"github.com/sabha-co/sabha-cli/internal/config"
 	"github.com/sabha-co/sabha-cli/internal/credential"
+	"github.com/sabha-co/sabha-cli/internal/folders"
 	"github.com/sabha-co/sabha-cli/internal/pairing"
 	"github.com/sabha-co/sabha-cli/internal/runtimes"
 	"github.com/sabha-co/sabha-cli/internal/service"
@@ -38,16 +38,20 @@ func newUpCommand(env *Env) *upCommand {
 		Use:   "up [workspace-url]",
 		Short: "Pair this computer with a workspace and wait for tasks",
 		Long: `Pairs this computer with a Sabha workspace the first time, then stays
-connected so Sabha's agent can hand it coding tasks. Run it inside the repository
-tasks should work on, or name folders with --folder; naming others later offers
-those instead, for its owner to tick in Sabha.
+connected, so that when you mention Claude Code or Codex in a channel the task
+runs here, with your own Claude Code or Codex.
+
+It offers the repository it runs in, or, run in a folder of repositories, each
+one directly inside it; --folder adds others. Running it again with --folder
+offers what it finds then instead, for you to tick on this computer's page in
+Sabha.
 
 Once paired, --install-service keeps it running in the background.`,
-		Example: "  sabha up https://sabha.example.com\n  sabha up https://sabha.example.com --folder ~/code/app --folder ~/code/api\n  sabha up --install-service",
+		Example: "  sabha up https://sabha.example.com\n  cd ~/code && sabha up https://sabha.example.com\n  sabha up https://sabha.example.com --folder ~/code/app --folder ~/code/api\n  sabha up --install-service",
 		Args:    cobra.MaximumNArgs(1),
 		RunE:    up.run,
 	}
-	up.cmd.Flags().StringArrayVar(&up.folders, "folder", nil, "A repository tasks may run in (repeatable; defaults to the current one)")
+	up.cmd.Flags().StringArrayVar(&up.folders, "folder", nil, "Another repository tasks may run in (repeatable)")
 	up.cmd.Flags().StringVar(&up.name, "name", "", "What to call this computer in Sabha")
 	up.cmd.Flags().BoolVar(&up.installService, "install-service", false, "Keep sabha up running in the background, starting at login")
 	up.cmd.Flags().BoolVar(&up.service, "service", false, "Run as the background service")
@@ -64,7 +68,7 @@ func (c *upCommand) run(cmd *cobra.Command, args []string) error {
 	}
 	store := credential.Open(c.env.ConfigDir)
 
-	workspace, secret, err := c.paired(settings, store, args)
+	workspace, secret, err := c.paired(ctx, settings, store, args)
 	if errors.Is(err, errNotPaired) {
 		if c.installService || c.service {
 			return &output.Error{Code: output.CodeAuth, Message: "This computer isn't paired with a workspace yet.", Hint: "Pair it first: sabha up <workspace-url>, then sabha up --install-service."}
@@ -85,7 +89,7 @@ func (c *upCommand) run(cmd *cobra.Command, args []string) error {
 var errNotPaired = errors.New("not paired")
 
 // paired finds the workspace this run serves, if this computer is paired with it.
-func (c *upCommand) paired(settings *config.Config, store *credential.Store, args []string) (config.Workspace, string, error) {
+func (c *upCommand) paired(ctx context.Context, settings *config.Config, store *credential.Store, args []string) (config.Workspace, string, error) {
 	var workspace config.Workspace
 	if len(args) == 1 {
 		url, err := config.NormalizeURL(args[0])
@@ -112,17 +116,17 @@ func (c *upCommand) paired(settings *config.Config, store *credential.Store, arg
 		return workspace, "", errNotPaired
 	}
 	if len(c.folders) > 0 {
-		folders, err := c.resolveFolders()
+		offered, err := c.findFolders(ctx)
 		if err != nil {
 			return workspace, "", err
 		}
-		if !slices.Equal(folders, workspace.Folders) {
-			workspace.Folders = folders
+		if !slices.Equal(offered, workspace.Folders) {
+			workspace.Folders = offered
 			settings.Put(workspace)
 			if err := settings.Save(); err != nil {
 				return workspace, "", unexpected(err)
 			}
-			c.env.say("Offering %s. Tick the new ones on this computer's page in Sabha before tasks can use them.", strings.Join(folders, ", "))
+			c.env.say("Offering %s. Tick the new ones on this computer's page in Sabha before tasks can use them.", strings.Join(offered, ", "))
 		}
 	}
 
@@ -142,7 +146,7 @@ func (c *upCommand) pair(ctx context.Context, settings *config.Config, store *cr
 		return config.Workspace{}, "", output.ErrUsageHint("Name the workspace to pair with.", "sabha up https://sabha.example.com")
 	}
 
-	folders, err := c.resolveFolders()
+	offered, err := c.findFolders(ctx)
 	if err != nil {
 		return config.Workspace{}, "", err
 	}
@@ -168,7 +172,7 @@ func (c *upCommand) pair(ctx context.Context, settings *config.Config, store *cr
 		client.MinInterval = c.env.PollInterval
 	}
 
-	opened, err := client.Open(ctx, pairing.Request{Name: name, Runtimes: reported, Folders: folders, InstallID: installID})
+	opened, err := client.Open(ctx, pairing.Request{Name: name, Runtimes: reported, Folders: c.env.reportFolders(ctx, offered), InstallID: installID})
 	if err != nil {
 		return config.Workspace{}, "", err
 	}
@@ -190,7 +194,7 @@ func (c *upCommand) pair(ctx context.Context, settings *config.Config, store *cr
 		return config.Workspace{}, "", unexpected(err)
 	}
 
-	workspace := config.Workspace{URL: url, DeviceID: approved.Device.ID, DeviceName: approved.Device.Name, CableURL: cableURL, Folders: folders}
+	workspace := config.Workspace{URL: url, DeviceID: approved.Device.ID, DeviceName: approved.Device.Name, CableURL: cableURL, Folders: offered}
 	if err := store.Save(url, approved.Credential); err != nil {
 		return config.Workspace{}, "", unexpected(err)
 	}
@@ -206,37 +210,14 @@ func (c *upCommand) pair(ctx context.Context, settings *config.Config, store *cr
 	return workspace, approved.Credential, nil
 }
 
-// resolveFolders checks each folder is a repository and names it the way the
-// member reads it, with ~ for their home folder.
-func (c *upCommand) resolveFolders() ([]string, error) {
-	candidates := c.folders
-	if len(candidates) == 0 {
-		here, err := c.env.Getwd()
-		if err != nil {
-			return nil, unexpected(err)
-		}
-		candidates = []string{here}
+// findFolders names the repositories this run offers.
+func (c *upCommand) findFolders(ctx context.Context) ([]string, error) {
+	here, err := c.env.Getwd()
+	if err != nil {
+		return nil, unexpected(err)
 	}
-
 	home, _ := os.UserHomeDir()
-	folders := []string{}
-	for _, candidate := range candidates {
-		absolute, err := filepath.Abs(expandHome(candidate, home))
-		if err != nil {
-			return nil, output.ErrUsage(fmt.Sprintf("%s isn't a folder", candidate))
-		}
-		root, err := exec.Command("git", "-C", absolute, "rev-parse", "--show-toplevel").Output() //nolint:gosec,noctx // an argument list, never a shell; the folder is the member's own
-		if err != nil {
-			hint := "Run sabha up inside a repository, or name one with --folder."
-			return nil, output.ErrUsageHint(candidate+" isn't inside a git repository.", hint)
-		}
-		folder := displayPath(strings.TrimSpace(string(root)), home)
-		if !slices.Contains(folders, folder) {
-			folders = append(folders, folder)
-		}
-	}
-
-	return folders, nil
+	return folders.Find(ctx, here, c.folders, home)
 }
 
 func (c *upCommand) install(ctx context.Context, workspace config.Workspace) error {
@@ -274,7 +255,7 @@ func (c *upCommand) serve(ctx context.Context, settings *config.Config, store *c
 		URL:        workspace.CableURL,
 		Credential: secret,
 		Version:    version.Version,
-		Folders:    workspace.Folders,
+		Folders:    c.env.reportFolders(ctx, workspace.Folders),
 		Runtimes:   func(ctx context.Context) []runtimes.Reported { return runtimes.Report(c.env.Detector.Detect(ctx)) },
 		Running:    tasks.Running,
 		OnFrame:    func(frame cable.Frame) { tasks.Handle(ctx, frame) },
@@ -326,21 +307,4 @@ func (c *upCommand) final(failure *output.Error) error {
 	}
 	c.env.say("%s %s", failure.Message, failure.Hint)
 	return nil
-}
-
-func expandHome(path, home string) string {
-	if path == "~" {
-		return home
-	}
-	if strings.HasPrefix(path, "~/") {
-		return filepath.Join(home, path[2:])
-	}
-	return path
-}
-
-func displayPath(path, home string) string {
-	if home != "" && (path == home || strings.HasPrefix(path, home+string(filepath.Separator))) {
-		return "~" + strings.TrimPrefix(path, home)
-	}
-	return path
 }

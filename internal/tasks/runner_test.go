@@ -77,6 +77,20 @@ func newWorld(t *testing.T) *world {
 	return w
 }
 
+// teammate is another member's computer, with their own clone of the same
+// origin and their own connector.
+func (w *world) teammate() *world {
+	w.t.Helper()
+	root, _ := filepath.EvalSymlinks(w.t.TempDir())
+	ben := &world{t: w.t, origin: w.origin, source: filepath.Join(root, "source"), home: filepath.Join(root, "home"),
+		data: filepath.Join(root, "data", "workspace"), codex: filepath.Join(root, "data", "codex"), reports: make(chan sent, 64), signedIn: true}
+	os.MkdirAll(ben.home, 0o700) //nolint:errcheck,gosec // checked by what follows
+	ben.git(root, "clone", "--quiet", w.origin, ben.source)
+	ben.runner = ben.newRunner()
+	w.t.Cleanup(ben.runner.Close)
+	return ben
+}
+
 func (w *world) newRunner() *Runner {
 	env := map[string]string{"HOME": w.home, "PATH": os.Getenv("PATH"), "AWS_SECRET_ACCESS_KEY": "not for runtimes"}
 	return New(Options{
@@ -243,6 +257,63 @@ func TestATaskRunsInItsOwnCloneAndPushesTheThreadsBranch(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestEachTaskInAThreadStartsFromWhatTheTaskBeforeItPushedOnAnyComputer(t *testing.T) {
+	ada := newWorld(t)
+	ben := ada.teammate()
+
+	ada.task(1, "claude", "sabha/1", "write ada.txt 1")
+	ada.next("started")
+	ada.next("finished")
+	ben.task(2, "codex", "sabha/1", "write ben.txt 2")
+	ben.next("started")
+	if finished := ben.next("finished"); finished["branch"] != "sabha/1" {
+		t.Errorf("Ben's task finished = %v", finished)
+	}
+
+	ada.task(3, "claude", "sabha/1", "write ada.txt 3")
+	ada.next("started")
+	if finished := ada.next("finished"); finished["branch"] != "sabha/1" {
+		t.Errorf("Ada's second task finished = %v", finished)
+	}
+	if files := ada.pushed("sabha/1"); files["ada.txt"] != "3" || files["ben.txt"] != "2" {
+		t.Errorf("sabha/1 on the origin = %v", files)
+	}
+}
+
+func TestATaskWhoseThreadsBranchMovedWhileItRanPushesBesideIt(t *testing.T) {
+	ada := newWorld(t)
+	ben := ada.teammate()
+	ada.task(1, "claude", "sabha/1", "write first.txt 1")
+	ada.next("started")
+	ada.next("finished")
+
+	ada.task(2, "claude", "sabha/1", "write mine.txt 2\nwait")
+	ada.next("started")
+	ada.waiting()
+	ben.task(3, "claude", "sabha/1", "write ben.txt 3")
+	ben.next("started")
+	ben.next("finished")
+	ada.send("follow_up", map[string]any{"task_id": 2, "text": "write more.txt 4"})
+	if finished := ada.next("finished"); finished["branch"] != "sabha/1-2" {
+		t.Errorf("finished = %v, want it beside the thread's branch", finished)
+	}
+	if files := ada.pushed("sabha/1-2"); files["first.txt"] != "1" || files["mine.txt"] != "2" || files["more.txt"] != "4" || files["ben.txt"] != "" {
+		t.Errorf("sabha/1-2 on the origin = %v", files)
+	}
+	if files := ada.pushed("sabha/1"); files["ben.txt"] != "3" || files["mine.txt"] != "" {
+		t.Errorf("sabha/1 on the origin = %v; Ben's push must stand", files)
+	}
+
+	ada.task(4, "claude", "sabha/1", "write next.txt 5")
+	ada.next("started")
+	if finished := ada.next("finished"); finished["branch"] != "sabha/1" {
+		t.Errorf("the thread's next task finished = %v", finished)
+	}
+	if files := ada.pushed("sabha/1"); files["ben.txt"] != "3" || files["next.txt"] != "5" || files["mine.txt"] != "" {
+		t.Errorf("sabha/1 after the next task = %v", files)
 	}
 }
 

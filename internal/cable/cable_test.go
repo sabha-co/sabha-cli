@@ -9,6 +9,7 @@ import (
 
 	actioncable "github.com/basecamp/actioncable-client/go/v2"
 
+	"github.com/sabha-co/sabha-cli/internal/folders"
 	"github.com/sabha-co/sabha-cli/internal/runtimes"
 	"github.com/sabha-co/sabha-cli/internal/testing/fakesabha"
 )
@@ -17,8 +18,8 @@ func socketFor(sabha *fakesabha.Sabha, credential string, frames chan Frame) *So
 	return New(Options{
 		URL:        "ws://localhost/cable",
 		Credential: credential,
-		Version:    "0.1.0",
-		Folders:    []string{"~/code/app"},
+		Version:    "0.2.0",
+		Folders:    []folders.Folder{{Path: "~/code/app", Origin: "git@github.com:acme/app.git"}},
 		Runtimes: func(context.Context) []runtimes.Reported {
 			return []runtimes.Reported{{Name: "claude", Version: "2.1.353", SignedIn: true}}
 		},
@@ -61,7 +62,9 @@ func TestTheSocketSubscribesReportsItsRunningTasksAndHandsOnFrames(t *testing.T)
 	if got := sabha.Negotiated(); got != SubprotocolExtended {
 		t.Errorf("spoke %q; AnyCable keeps a computer's presence only on %q", got, SubprotocolExtended)
 	}
-	if params["version"] != "0.1.0" || params["runtimes"].([]any)[0].(map[string]any)["name"] != "claude" || params["folders"].([]any)[0] != "~/code/app" {
+	folder := params["folders"].([]any)[0].(map[string]any)
+	if params["channel"] != "DeviceChannel" || params["version"] != "0.2.0" || params["runtimes"].([]any)[0].(map[string]any)["name"] != "claude" ||
+		folder["path"] != "~/code/app" || folder["origin"] != "git@github.com:acme/app.git" {
 		t.Errorf("subscribed with %v", params)
 	}
 	if ids := sabha.Next(t, "running_tasks")["task_ids"].([]any); len(ids) != 1 || ids[0] != float64(41) {
@@ -170,7 +173,7 @@ func TestAHangUpWithoutARefusalReconnects(t *testing.T) {
 
 func TestAnOutdatedConnectorStopsWithSabhasMessage(t *testing.T) {
 	sabha := fakesabha.New(t)
-	sabha.MinimumVersion = "0.2.0"
+	sabha.MinimumVersion = "0.10.0"
 	_, done := run(t, socketFor(sabha, fakesabha.Credential, make(chan Frame, 4)))
 
 	var outdated *OutdatedError

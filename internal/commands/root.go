@@ -24,6 +24,7 @@ import (
 
 	"github.com/sabha-co/sabha-cli/internal/cable"
 	"github.com/sabha-co/sabha-cli/internal/config"
+	"github.com/sabha-co/sabha-cli/internal/folders"
 	"github.com/sabha-co/sabha-cli/internal/runtimes"
 	"github.com/sabha-co/sabha-cli/internal/service"
 	"github.com/sabha-co/sabha-cli/internal/tasks"
@@ -63,7 +64,9 @@ type Env struct {
 	ComputerName   func() string
 	Executable     func() (string, error)
 	Getenv         func(string) string
-	Upgrade        upgrade.Updater
+	// SSHHosts names the host an SSH alias in a folder's origin stands for.
+	SSHHosts folders.Hosts
+	Upgrade  upgrade.Updater
 	// NewTasks builds what runs a workspace's tasks.
 	NewTasks func(setup TaskSetup) Tasks
 
@@ -112,6 +115,7 @@ func System() (*Env, error) {
 		ComputerName: computerName,
 		Executable:   executable,
 		Getenv:       os.Getenv,
+		SSHHosts:     folders.SSHHosts,
 		Upgrade:      upgrade.New(&http.Client{Timeout: 5 * time.Minute}, runtime.GOOS, runtime.GOARCH),
 		NewTasks: func(setup TaskSetup) Tasks {
 			return tasks.New(tasks.Options{
@@ -153,7 +157,7 @@ func Execute(ctx context.Context, env *Env, args []string) int {
 func newRootCommand(env *Env) *cobra.Command {
 	root := &cobra.Command{
 		Use:           "sabha",
-		Short:         "Let Sabha's agent hand coding tasks to Claude Code or Codex on this computer",
+		Short:         "Run the tasks you ask Claude Code or Codex for in Sabha on this computer",
 		Version:       version.Version,
 		SilenceErrors: true,
 		SilenceUsage:  true,
@@ -201,6 +205,12 @@ func (e *Env) ok(data any, summary string, lines ...string) error {
 // stays the command's result.
 func (e *Env) say(format string, args ...any) {
 	_, _ = fmt.Fprintf(e.Stderr, format+"\n", args...)
+}
+
+// reportFolders names each folder's origin, as Sabha is told them.
+func (e *Env) reportFolders(ctx context.Context, paths []string) []folders.Folder {
+	home, _ := os.UserHomeDir()
+	return folders.Report(ctx, paths, home, e.SSHHosts)
 }
 
 func (e *Env) logger() *slog.Logger {

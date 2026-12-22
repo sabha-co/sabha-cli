@@ -11,9 +11,11 @@ func TestCommitAndPushRunNoHooksEvenWhenTheClonesConfigNamesSome(t *testing.T) {
 	w := newWorld(t)
 	record := Record{ID: 1, Folder: w.source, Runtime: "claude", Branch: "sabha/1", Base: "main", Origin: w.origin}
 	clone := filepath.Join(w.data, "clones", "sabha-1")
-	if err := prepareClone(context.Background(), clone, record); err != nil {
+	start, err := prepareClone(context.Background(), clone, record, true)
+	if err != nil {
 		t.Fatal(err)
 	}
+	record.Start = start
 
 	hooks := filepath.Join(w.home, "hooks")
 	marker := filepath.Join(w.home, "hook-ran")
@@ -30,7 +32,7 @@ func TestCommitAndPushRunNoHooksEvenWhenTheClonesConfigNamesSome(t *testing.T) {
 	if err := commit(context.Background(), clone, record, "Add app.txt"); err != nil {
 		t.Fatal(err)
 	}
-	if err := push(context.Background(), clone, record); err != nil {
+	if _, err := push(context.Background(), clone, record); err != nil {
 		t.Fatal(err)
 	}
 
@@ -39,5 +41,29 @@ func TestCommitAndPushRunNoHooksEvenWhenTheClonesConfigNamesSome(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Error("a hook ran")
+	}
+}
+
+func TestBranchFormatTakesOnlyAThreadsBranchOrOneBesideIt(t *testing.T) {
+	cases := []struct {
+		branch string
+		ok     bool
+	}{
+		{"sabha/58", true},
+		{"sabha/58-7", true},
+		{"main", false},
+		{"sabha/", false},
+		{"sabha/58-", false},
+		{"sabha/-7", false},
+		{"sabha/58-7-1", false},
+		{"sabha/58/7", false},
+		{"sabha/feature", false},
+		{"refs/heads/sabha/58", false},
+		{"sabha/58\n", false},
+	}
+	for _, c := range cases {
+		if got := BranchFormat.MatchString(c.branch); got != c.ok {
+			t.Errorf("BranchFormat.MatchString(%q) = %v, want %v", c.branch, got, c.ok)
+		}
 	}
 }

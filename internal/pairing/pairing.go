@@ -18,6 +18,7 @@ import (
 
 	"github.com/basecamp/cli/output"
 
+	"github.com/sabha-co/sabha-cli/internal/folders"
 	"github.com/sabha-co/sabha-cli/internal/runtimes"
 	"github.com/sabha-co/sabha-cli/internal/version"
 )
@@ -27,7 +28,7 @@ import (
 type Request struct {
 	Name      string              `json:"name"`
 	Runtimes  []runtimes.Reported `json:"runtimes"`
-	Folders   []string            `json:"folders"`
+	Folders   []folders.Folder    `json:"folders"`
 	InstallID string              `json:"install_id"`
 }
 
@@ -162,7 +163,7 @@ func (c *Client) poll(ctx context.Context, opened *Opened) (*Approved, error) {
 }
 
 func (c *Client) do(ctx context.Context, method string, body io.Reader, pollSecret string) (*http.Response, error) {
-	request, err := http.NewRequestWithContext(ctx, method, c.BaseURL+"/agent/devices/pairing", body)
+	request, err := http.NewRequestWithContext(ctx, method, c.BaseURL+"/devices/pairing", body)
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +199,12 @@ func (c *Client) refusal(response *http.Response) error {
 
 	switch response.StatusCode {
 	case http.StatusNotFound:
-		return &output.Error{Code: output.CodeNotFound, Message: "There's no Sabha agent to pair with at " + c.BaseURL, Hint: "Check the address, and that the agent is on for the workspace."}
+		// Sabha says why when it takes no computers: it has neither Claude
+		// Code nor Codex added. Without a reason the address is wrong.
+		if reason != "" {
+			return &output.Error{Code: output.CodeNotFound, Message: c.BaseURL + " doesn't take computers yet.", Hint: reason}
+		}
+		return &output.Error{Code: output.CodeNotFound, Message: "There's no Sabha to pair with at " + c.BaseURL, Hint: "Check the address, and that an admin has added Claude Code or Codex in Settings → Apps."}
 	case http.StatusTooManyRequests:
 		return &output.Error{Code: output.CodeRateLimit, Message: firstNonEmpty(reason, "Too many pairing requests."), Hint: "Try again in a few minutes.", Retryable: true}
 	default:

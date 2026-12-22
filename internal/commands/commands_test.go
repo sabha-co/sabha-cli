@@ -108,6 +108,12 @@ func newHarness(t *testing.T) *harness {
 		ComputerName: func() string { return "Ada's MacBook" },
 		Executable:   func() (string, error) { return "/usr/local/bin/sabha", nil },
 		Getenv:       func(name string) string { return map[string]string{"PATH": "/usr/local/bin:/usr/bin"}[name] },
+		SSHHosts: func(_ context.Context, alias string) string {
+			if alias == "github-work" {
+				return "github.com"
+			}
+			return alias
+		},
 		NewTasks:     func(TaskSetup) Tasks { return tasks },
 		CableOptions: []actioncable.Option{actioncable.WithTransport(sabha.Transport()), actioncable.WithBackoff(5*time.Millisecond, 20*time.Millisecond)},
 		PollInterval: 10 * time.Millisecond,
@@ -184,7 +190,7 @@ func TestUpPairsShowsTheCodeSavesTheCredentialAndGoesOnline(t *testing.T) {
 
 	waitFor(t, "the pairing request", func() bool { return len(h.sabha.Requests()) == 1 })
 	request := h.sabha.Requests()[0]
-	if request["name"] != "Ada's MacBook" || request["folders"].([]any)[0] != h.repo {
+	if folder := request["folders"].([]any)[0].(map[string]any); request["name"] != "Ada's MacBook" || folder["path"] != h.repo || folder["origin"] != "" {
 		t.Errorf("Sabha read %v", request)
 	}
 	waitFor(t, "the code", func() bool { return strings.Contains(h.stderr.String(), fakesabha.Code) })
@@ -193,7 +199,7 @@ func TestUpPairsShowsTheCodeSavesTheCredentialAndGoesOnline(t *testing.T) {
 	}
 
 	h.sabha.Approve()
-	if params := h.sabha.Subscribed(t); params["folders"].([]any)[0] != h.repo {
+	if params := h.sabha.Subscribed(t); params["folders"].([]any)[0].(map[string]any)["path"] != h.repo {
 		t.Errorf("subscribed with folders %v", params["folders"])
 	}
 	h.sabha.Next(t, "running_tasks")
@@ -319,24 +325,60 @@ func TestInstallServiceWaitsForAPairingThenWritesTheUnit(t *testing.T) {
 	}
 }
 
-func TestUpWithOtherFoldersOffersThemInstead(t *testing.T) {
+func TestUpWithAnotherFolderOffersItBesideTheOneItRunsIn(t *testing.T) {
 	h := newHarness(t)
-	h.pairDirectly(t)
+	workspace := h.pairDirectly(t)
+	workspace.Folders = []string{"/somewhere/else"}
+	settings, _ := config.Load(h.env.ConfigDir)
+	settings.Put(workspace)
+	_ = settings.Save() // the assertions below catch a failed save
 	other := t.TempDir()
 	_ = exec.CommandContext(t.Context(), "git", "init", "-q", other).Run() //nolint:gosec // the assertions below catch a failed init
 	other, _ = filepath.EvalSymlinks(other)
 
 	cancel, done := h.start(t, "up", "--folder", other)
-	if params := h.sabha.Subscribed(t); len(params["folders"].([]any)) != 1 || params["folders"].([]any)[0] != other {
-		t.Errorf("subscribed with folders %v, want only %s", params["folders"], other)
+	params := h.sabha.Subscribed(t)
+	if offered := params["folders"].([]any); len(offered) != 2 || offered[0].(map[string]any)["path"] != h.repo || offered[1].(map[string]any)["path"] != other {
+		t.Errorf("subscribed with folders %v, want %s and %s", offered, h.repo, other)
 	}
 	cancel()
 	exited(t, done)
 
-	settings, _ := config.Load(h.env.ConfigDir)
-	if workspace, _ := settings.Find(h.sabha.URL()); len(workspace.Folders) != 1 || workspace.Folders[0] != other {
+	settings, _ = config.Load(h.env.ConfigDir)
+	if workspace, _ := settings.Find(h.sabha.URL()); !slices.Equal(workspace.Folders, []string{h.repo, other}) {
 		t.Errorf("saved folders = %v", workspace.Folders)
 	}
+}
+
+func TestUpInAFolderOfRepositoriesOffersEachWithItsOrigin(t *testing.T) {
+	h := newHarness(t)
+	code, _ := filepath.EvalSymlinks(t.TempDir())
+	origins := map[string]string{"billing": "https://ada:ghp_token@github.com/acme/billing.git", "web": "git@github-work:acme/web.git", "notes": "", ".dotfiles": ""} //nolint:gosec // a made-up sign-in, to see it dropped
+	for name, origin := range origins {
+		repo := filepath.Join(code, name)
+		if output, err := exec.CommandContext(t.Context(), "git", "init", "-q", repo).CombinedOutput(); err != nil { //nolint:gosec // the test's own temp folder
+			t.Fatalf("git init: %s", output)
+		}
+		if origin != "" {
+			_ = exec.CommandContext(t.Context(), "git", "-C", repo, "remote", "add", "origin", origin).Run() //nolint:gosec // the assertions below catch a failed add
+		}
+	}
+	os.MkdirAll(filepath.Join(code, "drafts"), 0o755) //nolint:errcheck,gosec // a folder that isn't a repository
+	h.env.Getwd = func() (string, error) { return code, nil }
+
+	cancel, done := h.start(t, "up", h.sabha.URL())
+	waitFor(t, "the pairing request", func() bool { return len(h.sabha.Requests()) == 1 })
+	got, _ := json.Marshal(h.sabha.Requests()[0]["folders"])
+	want, _ := json.Marshal([]map[string]string{
+		{"origin": "https://github.com/acme/billing.git", "path": filepath.Join(code, "billing")},
+		{"origin": "", "path": filepath.Join(code, "notes")},
+		{"origin": "git@github.com:acme/web.git", "path": filepath.Join(code, "web")},
+	})
+	if string(got) != string(want) {
+		t.Errorf("Sabha read folders %s, want %s", got, want)
+	}
+	cancel()
+	exited(t, done)
 }
 
 func TestStatusPrintsTheEnvelopeWhenPiped(t *testing.T) {
@@ -387,7 +429,7 @@ func TestDoctorConnectsOnceReportingWhatARealConnectionWould(t *testing.T) {
 		t.Fatalf("exit = %d", code)
 	}
 	params := h.sabha.Subscribed(t)
-	if params["folders"].([]any)[0] != h.repo || params["runtimes"].([]any)[0].(map[string]any)["name"] != "claude" {
+	if params["folders"].([]any)[0].(map[string]any)["path"] != h.repo || params["runtimes"].([]any)[0].(map[string]any)["name"] != "claude" {
 		t.Errorf("doctor subscribed with %v; Sabha would record it", params)
 	}
 	checks := envelope(t, h.stdout.String())["data"].(map[string]any)["checks"].([]any)
