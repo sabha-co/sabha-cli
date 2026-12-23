@@ -184,19 +184,18 @@ func envelope(t *testing.T, text string) map[string]any {
 	return decoded
 }
 
-func TestUpPairsShowsTheCodeSavesTheCredentialAndGoesOnline(t *testing.T) {
+func TestUpPairsWithTheLinkSavesTheCredentialAndGoesOnline(t *testing.T) {
 	h := newHarness(t)
-	cancel, done := h.start(t, "up", h.sabha.URL())
+	cancel, done := h.start(t, "up", h.sabha.URL(), "--join", " "+fakesabha.Join+" ")
 
 	waitFor(t, "the pairing request", func() bool { return len(h.sabha.Requests()) == 1 })
 	request := h.sabha.Requests()[0]
-	if folder := request["folders"].([]any)[0].(map[string]any); request["name"] != "Ada's MacBook" || folder["path"] != h.repo || folder["origin"] != "" {
+	if folder := request["folders"].([]any)[0].(map[string]any); request["name"] != "Ada's MacBook" || request["join"] != fakesabha.Join || folder["path"] != h.repo || folder["origin"] != "" {
 		t.Errorf("Sabha read %v", request)
 	}
-	waitFor(t, "the code", func() bool { return strings.Contains(h.stderr.String(), fakesabha.Code) })
-	if !strings.Contains(h.stderr.String(), "/users/me/computers/approval/new") {
-		t.Errorf("the approval link wasn't shown:\n%s", h.stderr)
-	}
+	waitFor(t, "the waiting line", func() bool {
+		return strings.Contains(h.stderr.String(), "Ada's MacBook is waiting on your Computers page in Sabha:\n\n  "+h.sabha.URL()+"/users/me/computers")
+	})
 
 	h.sabha.Approve()
 	if params := h.sabha.Subscribed(t); params["folders"].([]any)[0].(map[string]any)["path"] != h.repo {
@@ -222,9 +221,23 @@ func TestUpPairsShowsTheCodeSavesTheCredentialAndGoesOnline(t *testing.T) {
 	}
 }
 
+func TestUpWithoutALinkSaysWhereToGetOne(t *testing.T) {
+	h := newHarness(t)
+
+	if code := h.run(t, "up", h.sabha.URL()); code != 1 {
+		t.Errorf("exit = %d, want 1", code)
+	}
+	if !strings.Contains(h.stdout.String(), h.sabha.URL()+"/users/me/computers") {
+		t.Errorf("stdout = %s", h.stdout)
+	}
+	if len(h.sabha.Requests()) != 0 {
+		t.Error("it asked Sabha to pair anyway")
+	}
+}
+
 func TestUpSaysSoWhenThePairingExpires(t *testing.T) {
 	h := newHarness(t)
-	_, done := h.start(t, "up", h.sabha.URL())
+	_, done := h.start(t, "up", h.sabha.URL(), "--join", fakesabha.Join)
 	waitFor(t, "the pairing request", func() bool { return len(h.sabha.Requests()) == 1 })
 	h.sabha.Expire()
 
@@ -243,7 +256,7 @@ func TestUpOutsideARepositoryAsksForOne(t *testing.T) {
 	h := newHarness(t)
 	h.env.Getwd = func() (string, error) { return t.TempDir(), nil }
 
-	if code := h.run(t, "up", h.sabha.URL()); code != 1 {
+	if code := h.run(t, "up", h.sabha.URL(), "--join", fakesabha.Join); code != 1 {
 		t.Errorf("exit = %d, want 1", code)
 	}
 	if !strings.Contains(h.stdout.String(), "isn't inside a git repository") {
@@ -366,7 +379,7 @@ func TestUpInAFolderOfRepositoriesOffersEachWithItsOrigin(t *testing.T) {
 	os.MkdirAll(filepath.Join(code, "drafts"), 0o755) //nolint:errcheck,gosec // a folder that isn't a repository
 	h.env.Getwd = func() (string, error) { return code, nil }
 
-	cancel, done := h.start(t, "up", h.sabha.URL())
+	cancel, done := h.start(t, "up", h.sabha.URL(), "--join", fakesabha.Join)
 	waitFor(t, "the pairing request", func() bool { return len(h.sabha.Requests()) == 1 })
 	got, _ := json.Marshal(h.sabha.Requests()[0]["folders"])
 	want, _ := json.Marshal([]map[string]string{

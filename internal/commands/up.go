@@ -28,6 +28,7 @@ type upCommand struct {
 	env            *Env
 	folders        []string
 	name           string
+	join           string
 	installService bool
 	service        bool
 }
@@ -41,18 +42,23 @@ func newUpCommand(env *Env) *upCommand {
 connected, so that when you mention Claude Code or Codex in a channel the task
 runs here, with your own Claude Code or Codex.
 
+To pair, run the command your Computers page in Sabha shows. Its --join is a
+link that works once, for you: the computer then waits on that page for you
+to approve it.
+
 It offers the repository it runs in, or, run in a folder of repositories, each
 one directly inside it; --folder adds others. Running it again with --folder
-offers what it finds then instead, for you to tick on this computer's page in
-Sabha.
+offers what it finds then instead, for you to give to channels on this
+computer's page in Sabha.
 
 Once paired, --install-service keeps it running in the background.`,
-		Example: "  sabha up https://sabha.example.com\n  cd ~/code && sabha up https://sabha.example.com\n  sabha up https://sabha.example.com --folder ~/code/app --folder ~/code/api\n  sabha up --install-service",
+		Example: "  cd ~/code && sabha up https://sabha.example.com --join 4fK9xQ2mPa7Z\n  sabha up\n  sabha up --folder ~/code/app --folder ~/code/api\n  sabha up --install-service",
 		Args:    cobra.MaximumNArgs(1),
 		RunE:    up.run,
 	}
 	up.cmd.Flags().StringArrayVar(&up.folders, "folder", nil, "Another repository tasks may run in (repeatable)")
 	up.cmd.Flags().StringVar(&up.name, "name", "", "What to call this computer in Sabha")
+	up.cmd.Flags().StringVar(&up.join, "join", "", "The one-time link from your Computers page in Sabha")
 	up.cmd.Flags().BoolVar(&up.installService, "install-service", false, "Keep sabha up running in the background, starting at login")
 	up.cmd.Flags().BoolVar(&up.service, "service", false, "Run as the background service")
 	_ = up.cmd.Flags().MarkHidden("service") // the flag exists
@@ -126,7 +132,7 @@ func (c *upCommand) paired(ctx context.Context, settings *config.Config, store *
 			if err := settings.Save(); err != nil {
 				return workspace, "", unexpected(err)
 			}
-			c.env.say("Offering %s. Tick the new ones on this computer's page in Sabha before tasks can use them.", strings.Join(offered, ", "))
+			c.env.say("Offering %s. Pick the channels for new ones on this computer's page in Sabha.", strings.Join(offered, ", "))
 		}
 	}
 
@@ -144,6 +150,10 @@ func (c *upCommand) pair(ctx context.Context, settings *config.Config, store *cr
 	}
 	if url == "" {
 		return config.Workspace{}, "", output.ErrUsageHint("Name the workspace to pair with.", "sabha up https://sabha.example.com")
+	}
+	join := strings.TrimSpace(c.join)
+	if join == "" {
+		return config.Workspace{}, "", output.ErrUsageHint("Pair from Sabha, with the command your Computers page shows.", "Open "+url+"/users/me/computers and run the command there.")
 	}
 
 	offered, err := c.findFolders(ctx)
@@ -172,19 +182,19 @@ func (c *upCommand) pair(ctx context.Context, settings *config.Config, store *cr
 		client.MinInterval = c.env.PollInterval
 	}
 
-	opened, err := client.Open(ctx, pairing.Request{Name: name, Runtimes: reported, Folders: c.env.reportFolders(ctx, offered), InstallID: installID})
+	opened, err := client.Open(ctx, pairing.Request{Name: name, Runtimes: reported, Folders: c.env.reportFolders(ctx, offered), InstallID: installID, Join: join})
 	if err != nil {
 		return config.Workspace{}, "", err
 	}
 
-	c.env.say("To connect %s, open\n\n  %s\n\nand enter the code %s\n", name, opened.ApprovalURL, opened.Code)
+	c.env.say("%s is waiting on your Computers page in Sabha:\n\n  %s\n", name, opened.ApprovalURL)
 	c.env.say("Waiting for you to approve it in Sabha… (Ctrl-C to cancel)")
 
 	waiting, stop := context.WithDeadline(ctx, opened.ExpiresAt.Add(30*time.Second))
 	defer stop()
 	approved, err := client.Wait(waiting, opened)
 	if errors.Is(err, context.DeadlineExceeded) {
-		return config.Workspace{}, "", &output.Error{Code: output.CodeAuth, Message: "This pairing ended before it was approved.", Hint: "Run sabha up again for a new code."}
+		return config.Workspace{}, "", &output.Error{Code: output.CodeAuth, Message: "This pairing ended before it was approved.", Hint: pairing.AgainHint}
 	} else if err != nil {
 		return config.Workspace{}, "", err
 	}

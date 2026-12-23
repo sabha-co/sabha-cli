@@ -24,8 +24,8 @@ import (
 const (
 	// Credential is the device credential approved pairings hand out.
 	Credential = "sabha_device_0123456789abcdef" //nolint:gosec // a test credential no Sabha issues
-	// Code is the code every pairing shows.
-	Code = "ABCD-EFGH"
+	// Join is a member's one-time link, the only kind it takes.
+	Join = "4fK9xQ2mPa7Z"
 	// Channel is the channel the connector subscribes to.
 	Channel = "DeviceChannel"
 
@@ -203,7 +203,7 @@ func (s *Sabha) serveHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if s.NoCodingApps {
 		w.WriteHeader(http.StatusNotFound)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": "Ask an admin to add Claude Code or Codex in Settings → Apps first."}) // a test server
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": "Ask an admin to let teammates code from Sabha, in Settings → Computers, first."}) // a test server
 		return
 	}
 
@@ -215,10 +215,15 @@ func (s *Sabha) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.requests = append(s.requests, request)
+		if request["join"] != Join {
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": "Run the command your Computers page in Sabha shows. Its link works once, within an hour."}) // a test server
+			return
+		}
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{ // a test server
-			"code": Code, "poll_secret": "poll-secret", "expires_at": time.Now().Add(10 * time.Minute), "interval": 0,
-			"approval_url": s.Server.URL + "/users/me/computers/approval/new", "cable_url": "/cable",
+			"poll_secret": "poll-secret", "expires_at": time.Now().Add(10 * time.Minute), "interval": 0,
+			"approval_url": s.Server.URL + "/users/me/computers", "cable_url": "/cable",
 		})
 	case http.MethodGet:
 		switch {

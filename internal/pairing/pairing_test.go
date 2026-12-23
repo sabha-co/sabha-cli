@@ -20,18 +20,14 @@ func TestPairingReportsTheComputerPollsAndCollectsTheCredentialOnceApproved(t *t
 	client.MinInterval = 10 * time.Millisecond
 
 	opened, err := client.Open(context.Background(), Request{
-		Name: "Ada's MacBook", Folders: []folders.Folder{{Path: "~/code/app", Origin: "git@github.com:acme/app.git"}}, InstallID: "0123",
+		Name: "Ada's MacBook", Folders: []folders.Folder{{Path: "~/code/app", Origin: "git@github.com:acme/app.git"}}, InstallID: "0123", Join: fakesabha.Join,
 		Runtimes: []runtimes.Reported{{Name: "claude", Version: "2.1.353", SignedIn: true}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opened.Code != fakesabha.Code {
-		t.Errorf("code = %q", opened.Code)
-	}
-
 	request := sabha.Requests()[0]
-	if request["name"] != "Ada's MacBook" || request["install_id"] != "0123" {
+	if request["name"] != "Ada's MacBook" || request["install_id"] != "0123" || request["join"] != fakesabha.Join {
 		t.Errorf("Sabha read %v", request)
 	}
 	if runtime := request["runtimes"].([]any)[0].(map[string]any); runtime["signed_in"] != true {
@@ -60,7 +56,7 @@ func TestAnExpiredPairingEndsWithAMessage(t *testing.T) {
 	client := New(sabha.URL())
 	client.MinInterval = 10 * time.Millisecond
 
-	opened, err := client.Open(context.Background(), Request{Name: "Ada's MacBook"})
+	opened, err := client.Open(context.Background(), Request{Name: "Ada's MacBook", Join: fakesabha.Join})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,19 +69,25 @@ func TestAnExpiredPairingEndsWithAMessage(t *testing.T) {
 	}
 }
 
-func TestPairingWhereNoComputersAreTakenSaysWhy(t *testing.T) {
+func TestARefusedPairingSaysWhy(t *testing.T) {
 	sabha := fakesabha.New(t)
 
-	_, err := New(sabha.URL()+"/elsewhere").Open(context.Background(), Request{Name: "Ada's MacBook"})
+	_, err := New(sabha.URL()).Open(context.Background(), Request{Name: "Ada's MacBook", Join: "used-up"})
+	var used *output.Error
+	if !errors.As(err, &used) || used.Code != output.CodeAuth || !strings.Contains(used.Message, "Its link works once") || used.Hint != AgainHint {
+		t.Fatalf("Open with a used link = %v, want Sabha's reason", err)
+	}
+
+	_, err = New(sabha.URL()+"/elsewhere").Open(context.Background(), Request{Name: "Ada's MacBook", Join: fakesabha.Join})
 	var refused *output.Error
 	if !errors.As(err, &refused) || refused.Code != output.CodeNotFound || !strings.Contains(refused.Hint, "Check the address") {
 		t.Fatalf("Open at the wrong address = %v, want not found", err)
 	}
 
 	sabha.NoCodingApps = true
-	_, err = New(sabha.URL()).Open(context.Background(), Request{Name: "Ada's MacBook"})
-	if !errors.As(err, &refused) || refused.Code != output.CodeNotFound || refused.Hint != "Ask an admin to add Claude Code or Codex in Settings → Apps first." {
-		t.Fatalf("Open where no coding app is added = %v, want Sabha's reason", err)
+	_, err = New(sabha.URL()).Open(context.Background(), Request{Name: "Ada's MacBook", Join: fakesabha.Join})
+	if !errors.As(err, &refused) || refused.Code != output.CodeNotFound || refused.Hint != "Ask an admin to let teammates code from Sabha, in Settings → Computers, first." {
+		t.Fatalf("Open where coding is off = %v, want Sabha's reason", err)
 	}
 }
 

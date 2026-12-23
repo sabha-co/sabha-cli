@@ -1,7 +1,7 @@
-// Package pairing asks a workspace to take this computer on, the way a
-// device-code sign-in works: Sabha hands back a short code, the member enters
-// it in Sabha and approves the computer, and the next poll collects the
-// device credential, once.
+// Package pairing asks a workspace to take this computer on, with the one-time
+// link from the member's Computers page in Sabha: the computer waits there for
+// the member to approve it, and the next poll collects the device credential,
+// once.
 package pairing
 
 import (
@@ -30,11 +30,13 @@ type Request struct {
 	Runtimes  []runtimes.Reported `json:"runtimes"`
 	Folders   []folders.Folder    `json:"folders"`
 	InstallID string              `json:"install_id"`
+	// Join is the one-time link a member's Computers page shows, which makes
+	// the pairing theirs.
+	Join string `json:"join"`
 }
 
 // Opened is a pairing waiting for its member.
 type Opened struct {
-	Code        string    `json:"code"`
 	PollSecret  string    `json:"poll_secret"`
 	ExpiresAt   time.Time `json:"expires_at"`
 	Interval    int       `json:"interval"`
@@ -52,6 +54,9 @@ type Approved struct {
 	CableURL                string `json:"cable_url"`
 	MinimumConnectorVersion string `json:"minimum_connector_version"`
 }
+
+// AgainHint says where a member gets a new link once theirs is used up.
+const AgainHint = "Copy the command from your Computers page in Sabha and run it again."
 
 // A Client pairs with the workspace at BaseURL.
 type Client struct {
@@ -156,7 +161,7 @@ func (c *Client) poll(ctx context.Context, opened *Opened) (*Approved, error) {
 		}
 		return &approved, nil
 	case http.StatusGone:
-		return nil, &output.Error{Code: output.CodeAuth, Message: "This pairing ended before it was approved.", Hint: "Run sabha up again for a new code."}
+		return nil, &output.Error{Code: output.CodeAuth, Message: "This pairing ended before it was approved.", Hint: AgainHint}
 	default:
 		return nil, c.refusal(response)
 	}
@@ -204,7 +209,10 @@ func (c *Client) refusal(response *http.Response) error {
 		if reason != "" {
 			return &output.Error{Code: output.CodeNotFound, Message: c.BaseURL + " doesn't take computers yet.", Hint: reason}
 		}
-		return &output.Error{Code: output.CodeNotFound, Message: "There's no Sabha to pair with at " + c.BaseURL, Hint: "Check the address, and that an admin has added Claude Code or Codex in Settings → Apps."}
+		return &output.Error{Code: output.CodeNotFound, Message: "There's no Sabha to pair with at " + c.BaseURL, Hint: "Check the address, and that an admin has let teammates code from Sabha, in Settings → Computers."}
+	case http.StatusForbidden:
+		// Sabha takes only a member's live link.
+		return &output.Error{Code: output.CodeAuth, Message: firstNonEmpty(reason, "Sabha didn't take this link."), Hint: AgainHint}
 	case http.StatusTooManyRequests:
 		return &output.Error{Code: output.CodeRateLimit, Message: firstNonEmpty(reason, "Too many pairing requests."), Hint: "Try again in a few minutes.", Retryable: true}
 	default:
